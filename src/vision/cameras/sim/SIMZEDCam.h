@@ -19,6 +19,7 @@
 /// \cond
 #include <RoveComm/RoveComm.h>
 #include <RoveComm/RoveCommManifest.h>
+#include <atomic>
 #include <opencv2/opencv.hpp>
 
 /// \endcond
@@ -146,8 +147,14 @@ class SIMZEDCam : public ZEDCamera
         cv::Mat m_cvFrame;
         cv::Mat m_cvDepthImageBuffer;
         cv::Mat m_cvDepthImage;
-        cv::Mat m_cvDepthMeasure;                           // Producer-computed from m_cvDepthImage.
-        cv::Mat m_cvPointCloud;                             // Producer-computed from m_cvDepthMeasure.
+        cv::Mat m_cvDepthMeasure;    // Producer-computed from m_cvDepthImage.
+        cv::Mat m_cvPointCloud;      // Producer-computed from m_cvDepthMeasure.
+        // Frames decoded so far on each stream. Incremented by the WebRTC callbacks; the producer compares them
+        // against the counts it last published so it only publishes imagery when a new frame has arrived.
+        std::atomic<unsigned long long> m_ullRGBFramesReceived{0};
+        std::atomic<unsigned long long> m_ullDepthFramesReceived{0};
+        unsigned long long m_ullLastPublishedRGBFrame   = 0;
+        unsigned long long m_ullLastPublishedDepthFrame = 0;
 
         std::shared_mutex m_muWebRTCRGBImageCopyMutex;      // Guards m_cvFrame (RGB callback <-> producer).
         std::shared_mutex m_muWebRTCDepthImageCopyMutex;    // Guards m_cvDepthImage (depth callback <-> producer).

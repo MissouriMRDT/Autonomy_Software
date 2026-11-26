@@ -201,6 +201,8 @@ void SIMZEDCam::SetCallbacks()
                 std::unique_lock<std::shared_mutex> lkWebRTC(m_muWebRTCRGBImageCopyMutex);
                 // Deep copy the frame.
                 m_cvFrame = cvFrame.clone();
+                // Count it so the producer knows a new frame is available.
+                m_ullRGBFramesReceived.fetch_add(1, std::memory_order_release);
             }
         });
     m_pDepthImageStream->SetOnFrameReceivedCallback(
@@ -215,6 +217,8 @@ void SIMZEDCam::SetCallbacks()
                 m_cvDepthImageBuffer = cvFrame.clone();
                 // Convert the depth image buffer to grayscale.
                 cv::cvtColor(m_cvDepthImageBuffer, m_cvDepthImage, cv::COLOR_BGR2GRAY);
+                // Count it so the producer knows a new frame is available.
+                m_ullDepthFramesReceived.fetch_add(1, std::memory_order_release);
             }
         });
 }
@@ -385,43 +389,54 @@ void SIMZEDCam::ThreadedContinuousCode()
         m_stCurrentRoverPose = geoops::RoverPose(globals::g_pNavigationBoard->GetGPSData(), globals::g_pNavigationBoard->GetHeading());
     }
 
-    // 4. RGB frame out. The RGB callback writes m_cvFrame on a foreign thread, so read under the lock.
-    if (m_pubFrameCPU.HasReaders())
+    // 4. Imagery out, but only when a new frame has been decoded on either stream since the last publish. The loop runs
+    //    at its FPS cap whether or not the sim delivered a frame, and republishing an old frame under a new sequence
+    //    number makes every consumer redo a full detection pass on identical pixels.
+    //
+    //    Everything is prepared first and then published back to back, point cloud last, all stamped with this
+    //    iteration's source sequence. A consumer that reads the point cloud and then the frame (the detectors) therefore
+    //    gets a matched pair instead of straddling the time it takes to compute the point cloud.
+    const bool bNewRGBFrame   = m_ullRGBFramesReceived.load(std::memory_order_acquire) != m_ullLastPublishedRGBFrame;
+    const bool bNewDepthFrame = m_ullDepthFramesReceived.load(std::memory_order_acquire) != m_ullLastPublishedDepthFrame;
+    if (bNewRGBFrame || bNewDepthFrame)
     {
-        // Acquire a read lock so the WebRTC callback does not write m_cvFrame mid-copy.
-        std::shared_lock<std::shared_mutex> lkRGB(m_muWebRTCRGBImageCopyMutex);
-        if (!m_cvFrame.empty())
-        {
-            // Deep copy the frame into a pooled snapshot and publish.
-            std::shared_ptr<pubsub::Snapshot<cv::Mat>> pSlot = m_pubFrameCPU.Acquire();
-            m_cvFrame.copyTo(pSlot->tData);
-            lkRGB.unlock();
-            m_pubFrameCPU.Publish(std::move(pSlot), m_ullIterationCounter);
-        }
-    }
+        // Slots filled below and published together at the end.
+        std::shared_ptr<pubsub::Snapshot<cv::Mat>> pFrameSlot, pDepthImageSlot, pDepthMeasureSlot, pPointCloudSlot;
 
-    // 5. Depth image and the products derived from it (measure, point cloud).
-    const bool bDepthImageWanted   = m_pubDepthImageCPU.HasReaders();
-    const bool bDepthMeasureWanted = m_pubDepthMeasureCPU.HasReaders();
-    const bool bPointCloudWanted   = m_pubPointCloudCPU.HasReaders();
-    if (bDepthImageWanted || bDepthMeasureWanted || bPointCloudWanted)
-    {
-        // Under the depth lock, publish the depth image and compute the depth measure (both need m_cvDepthImage).
-        bool bHaveDepth = false;
+        // RGB frame. The RGB callback writes m_cvFrame on a foreign thread, so read it under the lock.
+        {
+            // Acquire a read lock so the WebRTC callback does not write m_cvFrame mid-copy.
+            std::shared_lock<std::shared_mutex> lkRGB(m_muWebRTCRGBImageCopyMutex);
+            // Remember which frame this is. Read under the lock, so it matches the pixels copied below.
+            m_ullLastPublishedRGBFrame = m_ullRGBFramesReceived.load(std::memory_order_acquire);
+            if (m_pubFrameCPU.HasReaders() && !m_cvFrame.empty())
+            {
+                // Deep copy the frame into a pooled snapshot.
+                pFrameSlot = m_pubFrameCPU.Acquire();
+                m_cvFrame.copyTo(pFrameSlot->tData);
+            }
+        }
+
+        // Depth image and the products derived from it (measure, point cloud).
+        const bool bDepthImageWanted   = m_pubDepthImageCPU.HasReaders();
+        const bool bDepthMeasureWanted = m_pubDepthMeasureCPU.HasReaders();
+        const bool bPointCloudWanted   = m_pubPointCloudCPU.HasReaders();
+        bool bHaveDepth                = false;
         {
             // Acquire a read lock so the WebRTC callback does not write m_cvDepthImage mid-read.
             std::shared_lock<std::shared_mutex> lkDepth(m_muWebRTCDepthImageCopyMutex);
-            if (!m_cvDepthImage.empty())
+            // Remember which frame this is. Read under the lock, so it matches the pixels read below.
+            m_ullLastPublishedDepthFrame = m_ullDepthFramesReceived.load(std::memory_order_acquire);
+            if ((bDepthImageWanted || bDepthMeasureWanted || bPointCloudWanted) && !m_cvDepthImage.empty())
             {
                 // Mark that we have a valid depth image this iteration.
                 bHaveDepth = true;
-                // Publish the depth image.
+                // Depth image.
                 if (bDepthImageWanted)
                 {
-                    // Deep copy the depth image into a pooled snapshot and publish.
-                    std::shared_ptr<pubsub::Snapshot<cv::Mat>> pSlot = m_pubDepthImageCPU.Acquire();
-                    m_cvDepthImage.copyTo(pSlot->tData);
-                    m_pubDepthImageCPU.Publish(std::move(pSlot), m_ullIterationCounter);
+                    // Deep copy the depth image into a pooled snapshot.
+                    pDepthImageSlot = m_pubDepthImageCPU.Acquire();
+                    m_cvDepthImage.copyTo(pDepthImageSlot->tData);
                 }
                 // Compute the depth measure (needed by both the measure and point-cloud publishers).
                 if (bDepthMeasureWanted || bPointCloudWanted)
@@ -432,31 +447,46 @@ void SIMZEDCam::ThreadedContinuousCode()
             }
         }
 
-        // Depth measure and point cloud are producer-local, so publish them outside the depth lock.
+        // Depth measure and point cloud are producer-local, so prepare them outside the depth lock.
         if (bHaveDepth)
         {
-            // Publish the depth measure.
+            // Depth measure.
             if (bDepthMeasureWanted)
             {
-                // Deep copy the depth measure into a pooled snapshot and publish.
-                std::shared_ptr<pubsub::Snapshot<cv::Mat>> pSlot = m_pubDepthMeasureCPU.Acquire();
-                m_cvDepthMeasure.copyTo(pSlot->tData);
-                m_pubDepthMeasureCPU.Publish(std::move(pSlot), m_ullIterationCounter);
+                // Deep copy the depth measure into a pooled snapshot.
+                pDepthMeasureSlot = m_pubDepthMeasureCPU.Acquire();
+                m_cvDepthMeasure.copyTo(pDepthMeasureSlot->tData);
             }
-            // Compute and publish the point cloud.
+            // Point cloud.
             if (bPointCloudWanted)
             {
-                // Calculate the point cloud from the estimated depth measure.
+                // Calculate the point cloud from the estimated depth measure, then deep copy it into a pooled snapshot.
                 this->CalculatePointCloud(m_cvDepthMeasure, m_cvPointCloud);
-                // Deep copy the point cloud into a pooled snapshot and publish.
-                std::shared_ptr<pubsub::Snapshot<cv::Mat>> pSlot = m_pubPointCloudCPU.Acquire();
-                m_cvPointCloud.copyTo(pSlot->tData);
-                m_pubPointCloudCPU.Publish(std::move(pSlot), m_ullIterationCounter);
+                pPointCloudSlot = m_pubPointCloudCPU.Acquire();
+                m_cvPointCloud.copyTo(pPointCloudSlot->tData);
             }
+        }
+
+        // Publish everything back to back with the same source sequence, point cloud last.
+        if (pFrameSlot != nullptr)
+        {
+            m_pubFrameCPU.Publish(std::move(pFrameSlot), m_ullIterationCounter);
+        }
+        if (pDepthImageSlot != nullptr)
+        {
+            m_pubDepthImageCPU.Publish(std::move(pDepthImageSlot), m_ullIterationCounter);
+        }
+        if (pDepthMeasureSlot != nullptr)
+        {
+            m_pubDepthMeasureCPU.Publish(std::move(pDepthMeasureSlot), m_ullIterationCounter);
+        }
+        if (pPointCloudSlot != nullptr)
+        {
+            m_pubPointCloudCPU.Publish(std::move(pPointCloudSlot), m_ullIterationCounter);
         }
     }
 
-    // 6. Pose out (only while positional tracking is enabled).
+    // 5. Pose out (only while positional tracking is enabled).
     if (m_bCameraPositionalTrackingEnabled.load(std::memory_order_acquire) && m_pubPose.HasReaders())
     {
         // Get angle realignments.
@@ -474,7 +504,7 @@ void SIMZEDCam::ThreadedContinuousCode()
         m_pubPose.Publish(std::move(pSlot), m_ullIterationCounter);
     }
 
-    // 7. Sensors (IMU) out. The IMU callback writes m_stIMUData on a foreign thread; read under the lock.
+    // 6. Sensors (IMU) out. The IMU callback writes m_stIMUData on a foreign thread; read under the lock.
     if (m_pubSensors.HasReaders())
     {
         // Acquire a read lock so the RoveComm IMU callback does not write m_stIMUData mid-copy.
@@ -486,7 +516,7 @@ void SIMZEDCam::ThreadedContinuousCode()
         m_pubSensors.Publish(std::move(pSlot), m_ullIterationCounter);
     }
 
-    // 8. Status out.
+    // 7. Status out.
     this->PublishStatus();
 }
 
