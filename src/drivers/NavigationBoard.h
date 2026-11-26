@@ -85,7 +85,7 @@ class NavigationBoard
         /////////////////////////////////////////
 
         void ProcessGPSData(const rovecomm::RoveCommPacket<double>& stPacket);
-        void ProcessAccuracyData(const rovecomm::RoveCommPacket<float>& stPacket);
+        void ProcessAccuracyData(const rovecomm::RoveCommPacket<double>& stPacket);
         void ProcessCompassData(const rovecomm::RoveCommPacket<float>& stPacket);
 };
 

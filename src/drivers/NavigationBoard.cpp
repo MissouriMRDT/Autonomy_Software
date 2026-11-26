@@ -48,7 +48,7 @@ NavigationBoard::NavigationBoard()
         // Set RoveComm callbacks.
         using namespace manifest::Nav::Telemetry;
         m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<GPSLATLONALT>([this](const auto& stPacket) { ProcessGPSData(stPacket); }));
-        // network::g_pRoveCommUDPNode->On<ACCURACYDATA>([this](const auto& stPacket) { ProcessAccuracyData(stPacket); });
+        // Accuracy has no packet of its own any more: it arrives inside GPSLATLONALT. See ProcessGPSData().
         m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<COMPASSDATA>([this](const auto& stPacket) { ProcessCompassData(stPacket); }));
     }
 }
@@ -436,26 +436,42 @@ void NavigationBoard::ProcessGPSData(const rovecomm::RoveCommPacket<double>& stP
 
     // Submit logger message.
     LOG_DEBUG(logging::g_qSharedLogger, "Incoming GPS Data: ({} lat, {} lon, {} alt)", m_stLocation.dLatitude, m_stLocation.dLongitude, m_stLocation.dAltitude);
+
+    // GPSLATLONALT also carries the accuracy and fix data that used to be its own ACCURACYDATA packet. Only use it when the
+    // sender filled it in: a sender that only sends latitude, longitude and altitude leaves the last known accuracy as-is.
+    if (stPacket.vData.size() >= 8)
+    {
+        this->ProcessAccuracyData(stPacket);
+    }
 }
 
 /******************************************************************************
- * @brief Callback function that is called whenever RoveComm receives new Accuracy data.
+ * @brief Store the accuracy and fix data carried by a GPSLATLONALT packet.
  *
+ * @param stPacket - A GPSLATLONALT packet with all 8 values: [Lat, Lon, Alt,
+ *      HorizontalAccuracy, VerticalAccuracy, HeadingAccuracy, FixType, IsDifferential].
+ *      The caller checks the size.
+ *
+ * @note The manifest used to send accuracy as its own ACCURACYDATA packet with
+ *      [2D, 3D, Compass, FixType, Differential]. Horizontal accuracy is the 2D
+ *      accuracy, and vertical accuracy is the closest match for the old 3D value,
+ *      which is no longer sent. FixType uses u-blox NAV-PVT values, which match
+ *      geoops::PositionFixType.
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
  * @date 2024-03-03
  ******************************************************************************/
-void NavigationBoard::ProcessAccuracyData(const rovecomm::RoveCommPacket<float>& stPacket)
+void NavigationBoard::ProcessAccuracyData(const rovecomm::RoveCommPacket<double>& stPacket)
 {
     // Acquire write lock for writing to GPS struct.
     std::unique_lock<std::shared_mutex> lkGPSProcessLock(m_muLocationMutex);
     std::unique_lock<std::shared_mutex> lkCompassProcessLock(m_muHeadingMutex);
     // Repack data from RoveCommPacket into member variable.
-    m_stLocation.d2DAccuracy                = std::fabs(stPacket.vData[0]);
-    m_stLocation.d3DAccuracy                = std::fabs(stPacket.vData[1]);
-    m_dHeadingAccuracy                      = std::fabs(stPacket.vData[2]);
-    m_stLocation.eCoordinateAccuracyFixType = static_cast<geoops::PositionFixType>(stPacket.vData[3]);
-    m_stLocation.bIsDifferential            = static_cast<bool>(stPacket.vData[4]);
+    m_stLocation.d2DAccuracy                = std::fabs(stPacket.vData[3]);
+    m_stLocation.d3DAccuracy                = std::fabs(stPacket.vData[4]);
+    m_dHeadingAccuracy                      = std::fabs(stPacket.vData[5]);
+    m_stLocation.eCoordinateAccuracyFixType = static_cast<geoops::PositionFixType>(stPacket.vData[6]);
+    m_stLocation.bIsDifferential            = static_cast<bool>(stPacket.vData[7]);
     // Unlock mutex.
     lkCompassProcessLock.unlock();
     lkGPSProcessLock.unlock();
@@ -463,11 +479,11 @@ void NavigationBoard::ProcessAccuracyData(const rovecomm::RoveCommPacket<float>&
     // Submit logger message.
     LOG_DEBUG(logging::g_qSharedLogger,
               "Incoming Accuracy Data: (2D: {}, 3D: {}, Compass: {}, FIX_TYPE: {}, Differential?: {})",
-              stPacket.vData[0],
-              stPacket.vData[1],
-              stPacket.vData[2],
               stPacket.vData[3],
-              stPacket.vData[4]);
+              stPacket.vData[4],
+              stPacket.vData[5],
+              stPacket.vData[6],
+              stPacket.vData[7]);
 }
 
 /******************************************************************************
