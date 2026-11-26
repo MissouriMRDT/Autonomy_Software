@@ -13,6 +13,8 @@
 
 #include "../AutonomyLogging.h"
 #include "../util/GeospatialOperations.hpp"
+#include "../util/threading/CommandQueue.hpp"
+#include "../util/threading/Publisher.hpp"
 #include "Camera.hpp"
 
 /// \cond
@@ -124,6 +126,26 @@ class ZEDCamera : public Camera<cv::Mat>
                 }
         };
 
+        /******************************************************************************
+         * @brief A lightweight snapshot of the camera's frequently-polled status. It is
+         *      built and published once per producer iteration (on the owning thread,
+         *      where all SDK access is legal) so status accessors become lock-free reads
+         *      instead of foreign-thread SDK calls.
+         *
+         * @author clayjay3 (claytonraycowen@gmail.com)
+         * @date 2026-07-24
+         ******************************************************************************/
+        struct CameraStatus
+        {
+            public:
+                bool bCameraIsOpen                             = false;                                     // Whether the camera is currently open.
+                bool bPositionalTrackingEnabled                = false;                                     // Whether positional tracking is enabled and healthy.
+                bool bObjectDetectionEnabled                   = false;                                     // Whether object detection is enabled.
+                sl::SPATIAL_MAPPING_STATE eSpatialMappingState = sl::SPATIAL_MAPPING_STATE::NOT_ENABLED;    // Current spatial mapping state.
+                sl::PositionalTrackingStatus stPositionalTrackingStatus;                                    // Full VIO positional tracking status.
+                std::string szCameraModel = "NOT_OPENED";                                                   // Camera model string ("NOT_OPENED" while closed).
+        };
+
         /////////////////////////////////////////
         // Declare public methods and member variables.
         /////////////////////////////////////////
@@ -170,6 +192,18 @@ class ZEDCamera : public Camera<cv::Mat>
             (void) bMemTypeGPU;
             (void) bUseHalfDepthPrecision;
             m_unCameraSerialNumber = unCameraSerialNumber;
+
+            // Teach the command queue how to tell whether this camera's thread is still able to
+            // drain it. Without this, a command posted after the camera thread has stopped (for
+            // example when the camera was never present and ThreadedContinuousCode() self-stopped)
+            // would sit in the queue forever and block its caller forever.
+            m_cmdQueue.SetDrainerLivenessCheck(
+                [this]()
+                {
+                    // Only a starting or running thread will reach DrainAll() again.
+                    const AutonomyThreadState eThreadState = this->GetThreadState();
+                    return eThreadState == AutonomyThreadState::eStarting || eThreadState == AutonomyThreadState::eRunning;
+                });
         }
 
         /******************************************************************************
@@ -181,226 +215,10 @@ class ZEDCamera : public Camera<cv::Mat>
          ******************************************************************************/
         virtual ~ZEDCamera() = default;
 
-        /******************************************************************************
-         * Puts a frame pointer into a queue so a copy of a frame from the camera can be written to it.
-         *      Remember, this code will be ran in whatever, class/thread calls it.
-         *
-         * @param cvFrame - A reference to the cv::Mat to store the frame in.
-         * @return std::future<bool> - A future that should be waited on before the passed in frame is used.
-         *                          Value will be true if frame was successfully retrieved.
-         *
-         * @author clayjay3 (claytonraycowen@gmail.com)
-         * @date 2024-12-22
-         ******************************************************************************/
-        std::future<bool> RequestFrameCopy(cv::Mat& cvFrame) override = 0;
-
-        /******************************************************************************
-         * @brief Puts a frame pointer into a queue so a copy of a frame from the camera can be written to it.
-         *
-         * @param cvGPUFrame - A reference to the cv::cuda::GpuMat to store the frame in.
-         * @return std::future<bool> - A future that should be waited on before the passed in frame is used.
-         *
-         * @author clayjay3 (claytonraycowen@gmail.com)
-         * @date 2024-12-22
-         ******************************************************************************/
-        virtual std::future<bool> RequestFrameCopy(cv::cuda::GpuMat& cvGPUFrame)
-        {
-            // Create instance variables.
-            (void) cvGPUFrame;
-            std::promise<bool> pmPromise;
-            std::future<bool> fuFuture = pmPromise.get_future();
-
-            // Immediately set the promise to false.
-            pmPromise.set_value(false);
-
-            // Submit logger message.
-            LOG_ERROR(logging::g_qSharedLogger, "ZEDCamera::RequestFrameCopy(cv::cuda::GpuMat& cvGPUFrame) not implemented. If SIM_MODE use cv::Mat version instead.");
-
-            return fuFuture;
-        }
-
-        /******************************************************************************
-         * @brief Puts a frame pointer into a queue so a copy of a depth frame from the camera can be written to it.
-         *
-         * @param cvDepth - A reference to the cv::Mat to store the depth frame in.
-         * @param bRetrieveMeasure - Whether or not to retrieve the depth measure or just the image.
-         * @return std::future<bool> - A future that should be waited on before the passed in frame is used.
-         *
-         * @author clayjay3 (claytonraycowen@gmail.com)
-         * @date 2024-12-22
-         ******************************************************************************/
-        virtual std::future<bool> RequestDepthCopy(cv::Mat& cvDepth, const bool bRetrieveMeasure = true) = 0;
-
-        /******************************************************************************
-         * @brief Puts a frame pointer into a queue so a copy of a depth frame from the camera can be written to it.
-         *
-         * @param cvGPUDepth - A reference to the cv::cuda::GpuMat to store the depth frame in.
-         * @param bRetrieveMeasure - Whether or not to retrieve the depth measure or just the image.
-         * @return std::future<bool> - A future that should be waited on before the passed in frame is used.
-         *
-         * @author clayjay3 (claytonraycowen@gmail.com)
-         * @date 2024-12-22
-         ******************************************************************************/
-        virtual std::future<bool> RequestDepthCopy(cv::cuda::GpuMat& cvGPUDepth, const bool bRetrieveMeasure = true)
-        {
-            // Initialize instance variables.
-            (void) cvGPUDepth;
-            (void) bRetrieveMeasure;
-            std::promise<bool> pmPromise;
-
-            // Immediately set the promise to false.
-            pmPromise.set_value(false);
-
-            // Submit logger message.
-            LOG_ERROR(logging::g_qSharedLogger,
-                      "ZEDCamera::RequestDepthCopy(cv::cuda::GpuMat& cvGPUDepth, const bool bRetrieveMeasure = true) not implemented. If SIM_MODE use cv::Mat version "
-                      "instead.");
-
-            return pmPromise.get_future();
-        }
-
-        /******************************************************************************
-         * @brief Puts a frame pointer into a queue so a copy of a point cloud from the camera can be written to it.
-         *
-         * @param cvPointCloud - A reference to the cv::Mat to store the point cloud in.
-         * @return std::future<bool> - A future that should be waited on before the passed in frame is used.
-         *
-         * @author clayjay3 (claytonraycowen@gmail.com)
-         * @date 2024-12-22
-         ******************************************************************************/
-        virtual std::future<bool> RequestPointCloudCopy(cv::Mat& cvPointCloud) = 0;
-
-        /******************************************************************************
-         * @brief Puts a frame pointer into a queue so a copy of a point cloud from the camera can be written to it.
-         *
-         * @param cvGPUPointCloud - A reference to the cv::cuda::GpuMat to store the point cloud in.
-         * @return std::future<bool> - A future that should be waited on before the passed in frame is used.
-         *
-         * @author clayjay3 (claytonraycowen@gmail.com)
-         * @date 2024-12-25
-         ******************************************************************************/
-        virtual std::future<bool> RequestPointCloudCopy(cv::cuda::GpuMat& cvGPUPointCloud)
-        {
-            // Initialize instance variables.
-            (void) cvGPUPointCloud;
-            std::promise<bool> pmPromise;
-
-            // Immediately set the promise to false.
-            pmPromise.set_value(false);
-
-            // Submit logger message.
-            LOG_ERROR(logging::g_qSharedLogger,
-                      "ZEDCamera::RequestPointCloudCopy(cv::cuda::GpuMat& cvGPUPointCloud) not implemented. If SIM_MODE use cv::Mat version instead.");
-
-            return pmPromise.get_future();
-        }
-
-        /******************************************************************************
-         * @brief Puts a Pose pointer into a queue so a copy of a Pose from the camera can be written to it.
-         *
-         * @param stPose - A reference to the Pose to store the Pose in.
-         * @return std::future<bool> - A future that should be waited on before the passed in Pose is used.
-         *
-         * @author clayjay3 (claytonraycowen@gmail.com)
-         * @date 2024-12-25
-         ******************************************************************************/
-        virtual std::future<bool> RequestPositionalPoseCopy(Pose& stPose) = 0;
-
-        /******************************************************************************
-         * @brief Puts a FloorPlane pointer into a queue so a copy of a FloorPlane from the camera can be written to it.
-         *
-         * @param slFloorPlane - A reference to the sl::Plane to store the FloorPlane in.
-         * @return std::future<bool> - A future that should be waited on before the passed in FloorPlane is used.
-         *
-         * @author clayjay3 (claytonraycowen@gmail.com)
-         * @date 2024-12-25
-         ******************************************************************************/
-        virtual std::future<bool> RequestFloorPlaneCopy(sl::Plane& slFloorPlane)
-        {
-            // Initialize instance variables.
-            (void) slFloorPlane;
-            std::promise<bool> pmPromise;
-
-            // Immediately set the promise to false.
-            pmPromise.set_value(false);
-
-            // Submit logger message.
-            LOG_ERROR(logging::g_qSharedLogger, "ZEDCamera::RequestFloorPlaneCopy(sl::Plane& slFloorPlane) not implemented.");
-
-            return pmPromise.get_future();
-        }
-
-        /******************************************************************************
-         * @brief Puts a SensorsData pointer into a queue so a copy of a SensorsData from the camera can be written to it.
-         *
-         * @param slSensorsData - A reference to the sl::SensorsData to store the SensorsData in.
-         * @return std::future<bool> - A future that should be waited on before the passed in SensorsData is used.
-         *
-         * @author clayjay3 (claytonraycowen@gmail.com)
-         * @date 2025-08-26
-         ******************************************************************************/
-        virtual std::future<bool> RequestSensorsCopy(sl::SensorsData& slSensorsData)
-        {
-            // Initialize instance variables.
-            (void) slSensorsData;
-            std::promise<bool> pmPromise;
-
-            // Immediately set the promise to false.
-            pmPromise.set_value(false);
-
-            // Submit logger message.
-            LOG_ERROR(logging::g_qSharedLogger, "ZEDCamera::RequestSensorsCopy(sl::SensorsData& slSensorsData) not implemented.");
-
-            return pmPromise.get_future();
-        }
-
-        /******************************************************************************
-         * @brief Puts a vector of ObjectData pointers into a queue so a copy of a vector of ObjectData from the camera can be written to it.
-         *
-         * @param vObjectData - A reference to the vector of sl::ObjectData to store the ObjectData in.
-         * @return std::future<bool> - A future that should be waited on before the passed in ObjectData is used.
-         *
-         * @author clayjay3 (claytonraycowen@gmail.com)
-         * @date 2024-12-25
-         ******************************************************************************/
-        virtual std::future<bool> RequestObjectsCopy(std::vector<sl::ObjectData>& vObjectData)
-        {
-            // Initialize instance variables.
-            (void) vObjectData;
-            std::promise<bool> pmPromise;
-
-            // Immediately set the promise to false.
-            pmPromise.set_value(false);
-
-            // Submit logger message.
-            LOG_ERROR(logging::g_qSharedLogger, "ZEDCamera::RequestObjectsCopy(std::vector<sl::ObjectData>& vObjectData) not implemented.");
-
-            return pmPromise.get_future();
-        }
-
-        /******************************************************************************
-         * @brief Puts a vector of ObjectsBatch pointers into a queue so a copy of a vector of ObjectsBatch from the camera can be written to it.
-         *
-         * @param vBatchedObjectData - A reference to the vector of sl::ObjectsBatch to store the ObjectsBatch in.
-         * @return std::future<bool> - A future that should be waited on before the passed in ObjectsBatch is used.
-         *
-         * @author clayjay3 (claytonraycowen@gmail.com)
-         * @date 2024-12-25
-         ******************************************************************************/
-        virtual std::future<bool> RequestBatchedObjectsCopy(std::vector<sl::ObjectsBatch>& vBatchedObjectData)
-        {
-            // Initialize instance variables.
-            (void) vBatchedObjectData;
-            std::promise<bool> pmPromise;
-
-            // Immediately set the promise to false.
-            pmPromise.set_value(false);
-
-            // Submit logger message.
-            LOG_ERROR(logging::g_qSharedLogger, "ZEDCamera::RequestBatchedObjectsCopy(std::vector<sl::ObjectsBatch>& vBatchedObjectData) not implemented.");
-
-            return pmPromise.get_future();
-        }
+        // NOTE: All data delivery (frames, depth, point clouds, pose, floor plane, sensors and
+        // detected objects) is handled by this class's publish-latest channels. Consumers hold a
+        // Reader to express demand and Get() the newest immutable snapshot, so there are no
+        // per-consumer request methods on this interface. See the publisher accessors below.
 
         /******************************************************************************
          * @brief Resets the positional tracking of the camera.
@@ -619,7 +437,7 @@ class ZEDCamera : public Camera<cv::Mat>
         virtual sl::SPATIAL_MAPPING_STATE GetSpatialMappingState() { return sl::SPATIAL_MAPPING_STATE::NOT_ENABLED; }
 
         /******************************************************************************
-         * @brief Puts a Mesh pointer into a queue so a copy of a spatial mapping mesh from the camera can be written to it.
+         * @brief Copies the newest published spatial mapping mesh snapshot into the given destination.
          *
          * @param fuMeshFuture - A future that should be waited on before the passed in Mesh is used.
          * @return sl::SPATIAL_MAPPING_STATE - The spatial mapping state.
@@ -649,12 +467,268 @@ class ZEDCamera : public Camera<cv::Mat>
          ******************************************************************************/
         virtual bool GetObjectDetectionEnabled() { return false; }
 
-    protected:
         /////////////////////////////////////////
-        // Declare class constants.
+        // Publish-latest data channels. Consumers hold a Reader to express demand and
+        // Get() the newest immutable snapshot without blocking the producer. Both the
+        // real ZEDCam and the simulated SIMZEDCam publish through these same channels,
+        // so consumers stay drop-in interchangeable. A camera in CPU memory mode
+        // publishes the CPU channels; a camera in GPU mode publishes the GPU channels.
         /////////////////////////////////////////
 
-        const std::memory_order ATOMIC_MEMORY_ORDER_METHOD = std::memory_order_relaxed;
+        /******************************************************************************
+         * @brief Read handle for the BGRA frame channel (CPU memory).
+         * @return pubsub::Reader<cv::Mat> - A demand-carrying read handle for the CPU frame channel.
+         ******************************************************************************/
+        pubsub::Reader<cv::Mat> GetFrameCPUReader() { return m_pubFrameCPU.CreateReader(); }
+
+        /******************************************************************************
+         * @brief Read handle for the BGRA frame channel (GPU memory).
+         * @return pubsub::Reader<cv::cuda::GpuMat> - A demand-carrying read handle for the GPU frame channel.
+         ******************************************************************************/
+        pubsub::Reader<cv::cuda::GpuMat> GetFrameGPUReader() { return m_pubFrameGPU.CreateReader(); }
+
+        /******************************************************************************
+         * @brief Read handle for the depth measure channel (CPU memory).
+         * @return pubsub::Reader<cv::Mat> - A demand-carrying read handle for the CPU depth measure channel.
+         ******************************************************************************/
+        pubsub::Reader<cv::Mat> GetDepthMeasureCPUReader() { return m_pubDepthMeasureCPU.CreateReader(); }
+
+        /******************************************************************************
+         * @brief Read handle for the depth measure channel (GPU memory).
+         * @return pubsub::Reader<cv::cuda::GpuMat> - A demand-carrying read handle for the GPU depth measure channel.
+         ******************************************************************************/
+        pubsub::Reader<cv::cuda::GpuMat> GetDepthMeasureGPUReader() { return m_pubDepthMeasureGPU.CreateReader(); }
+
+        /******************************************************************************
+         * @brief Read handle for the depth image (grayscale) channel (CPU memory).
+         * @return pubsub::Reader<cv::Mat> - A demand-carrying read handle for the CPU depth image channel.
+         ******************************************************************************/
+        pubsub::Reader<cv::Mat> GetDepthImageCPUReader() { return m_pubDepthImageCPU.CreateReader(); }
+
+        /******************************************************************************
+         * @brief Read handle for the depth image (grayscale) channel (GPU memory).
+         * @return pubsub::Reader<cv::cuda::GpuMat> - A demand-carrying read handle for the GPU depth image channel.
+         ******************************************************************************/
+        pubsub::Reader<cv::cuda::GpuMat> GetDepthImageGPUReader() { return m_pubDepthImageGPU.CreateReader(); }
+
+        /******************************************************************************
+         * @brief Read handle for the point cloud channel (CPU memory).
+         * @return pubsub::Reader<cv::Mat> - A demand-carrying read handle for the CPU point cloud channel.
+         ******************************************************************************/
+        pubsub::Reader<cv::Mat> GetPointCloudCPUReader() { return m_pubPointCloudCPU.CreateReader(); }
+
+        /******************************************************************************
+         * @brief Read handle for the point cloud channel (GPU memory).
+         * @return pubsub::Reader<cv::cuda::GpuMat> - A demand-carrying read handle for the GPU point cloud channel.
+         ******************************************************************************/
+        pubsub::Reader<cv::cuda::GpuMat> GetPointCloudGPUReader() { return m_pubPointCloudGPU.CreateReader(); }
+
+        /******************************************************************************
+         * @brief Read handle for the realigned positional pose channel.
+         * @return pubsub::Reader<Pose> - A demand-carrying read handle for the pose channel.
+         ******************************************************************************/
+        pubsub::Reader<Pose> GetPoseReader() { return m_pubPose.CreateReader(); }
+
+        /******************************************************************************
+         * @brief Read handle for the floor plane channel.
+         * @return pubsub::Reader<sl::Plane> - A demand-carrying read handle for the floor plane channel.
+         ******************************************************************************/
+        pubsub::Reader<sl::Plane> GetFloorPlaneReader() { return m_pubFloorPlane.CreateReader(); }
+
+        /******************************************************************************
+         * @brief Read handle for the sensors data channel.
+         * @return pubsub::Reader<sl::SensorsData> - A demand-carrying read handle for the sensors channel.
+         ******************************************************************************/
+        pubsub::Reader<sl::SensorsData> GetSensorsReader() { return m_pubSensors.CreateReader(); }
+
+        /******************************************************************************
+         * @brief Read handle for the detected objects channel.
+         * @return pubsub::Reader<std::vector<sl::ObjectData>> - A demand-carrying read handle for the objects channel.
+         ******************************************************************************/
+        pubsub::Reader<std::vector<sl::ObjectData>> GetObjectsReader() { return m_pubObjects.CreateReader(); }
+
+        /******************************************************************************
+         * @brief Read handle for the batched detected objects channel.
+         * @return pubsub::Reader<std::vector<sl::ObjectsBatch>> - A demand-carrying read handle for the batched objects channel.
+         ******************************************************************************/
+        pubsub::Reader<std::vector<sl::ObjectsBatch>> GetBatchedObjectsReader() { return m_pubBatchedObjects.CreateReader(); }
+
+        /******************************************************************************
+         * @brief Read handle for the camera status channel (non-blocking status reads).
+         * @return pubsub::Reader<CameraStatus> - A demand-carrying read handle for the status channel.
+         ******************************************************************************/
+        pubsub::Reader<CameraStatus> GetStatusReader() { return m_pubStatus.CreateReader(); }
+
+    protected:
+        /////////////////////////////////////////
+        // Declare protected methods.
+        /////////////////////////////////////////
+
+        /******************************************************************************
+         * @brief Check whether an SDK command may safely be executed inline, on the calling
+         *      thread, instead of being posted to the producer thread.
+         *
+         *      This is true exactly when no producer thread exists: either it has never been
+         *      started (the camera is still being constructed/configured) or it has been
+         *      joined by Stop(). In both cases nothing will ever drain the command queue, so
+         *      posting would cancel the command and silently discard the caller's intent -
+         *      and because no producer thread is running, the caller is the only thread that
+         *      can reach the SDK, so running inline preserves single-threaded access.
+         *
+         * @return true - No producer thread exists; run the command inline.
+         * @return false - The producer thread is starting or running; post the command to it.
+         *
+         * @note This assumes configuration calls are not made concurrently with Start(). A
+         *      camera must be fully configured before Start(), or after Stop() has joined.
+         *
+         * @author clayjay3 (claytonraycowen@gmail.com)
+         * @date 2026-07-26
+         ******************************************************************************/
+        bool CanRunCommandInline() const
+        {
+            // A shut down queue means the object is being destroyed; do not run anything new.
+            if (m_cmdQueue.IsShutdown())
+            {
+                // Let the normal (cancelling) path handle it.
+                return false;
+            }
+
+            // Only a fully stopped thread guarantees there is no concurrent SDK access.
+            return this->GetThreadState() == AutonomyThreadState::eStopped;
+        }
+
+        /******************************************************************************
+         * @brief Run a value-returning command on the camera's owning thread and wait for
+         *      its result. If the owning thread has stopped (or stops while we wait) the
+         *      command can never run, so the caller is released with the supplied fallback
+         *      instead of being blocked forever.
+         *
+         * @tparam R - The return type of the command.
+         * @param fnCommand - The command to run on the owning thread.
+         * @param tFallbackOnCancel - The value to return if the command could not be run.
+         * @param szCommandName - Human readable command name, used only for logging.
+         * @return R - The command's result, or tFallbackOnCancel if it was cancelled.
+         *
+         * @author clayjay3 (claytonraycowen@gmail.com)
+         * @date 2026-07-24
+         ******************************************************************************/
+        template<typename R>
+        R RunOnOwningThread(std::function<R()> fnCommand, const R& tFallbackOnCancel, const std::string& szCommandName)
+        {
+            // If no producer thread exists there is nothing to drain the queue, so a posted command
+            // would be cancelled and the caller silently handed the fallback. Run it inline instead:
+            // with the producer thread stopped (or never started) this thread is the only one that
+            // can touch the SDK, so the single-threaded-access invariant still holds.
+            if (this->CanRunCommandInline())
+            {
+                // Execute directly on the caller's thread.
+                return fnCommand();
+            }
+
+            try
+            {
+                // Post the command and wait for the owning thread to run it.
+                return m_cmdQueue.PostAndWait<R>(std::move(fnCommand)).get();
+            }
+            catch (const std::exception& stdError)
+            {
+                // The camera thread is not running, so this command will never execute.
+                LOG_WARNING(logging::g_qSharedLogger,
+                            "Camera command '{}' was not executed because the camera thread is not running: {}",
+                            szCommandName,
+                            stdError.what());
+                // Release the caller with the fallback rather than leaving it blocked.
+                return tFallbackOnCancel;
+            }
+        }
+
+        /******************************************************************************
+         * @brief Run a void command on the camera's owning thread and wait for it to
+         *      finish. Behaves like RunOnOwningThread() but has no result to fall back to.
+         *
+         * @param fnCommand - The command to run on the owning thread.
+         * @param szCommandName - Human readable command name, used only for logging.
+         *
+         * @author clayjay3 (claytonraycowen@gmail.com)
+         * @date 2026-07-24
+         ******************************************************************************/
+        void RunOnOwningThreadVoid(std::function<void()> fnCommand, const std::string& szCommandName)
+        {
+            // See RunOnOwningThread(): with no producer thread to drain the queue, run inline so the
+            // command actually takes effect instead of being cancelled.
+            if (this->CanRunCommandInline())
+            {
+                // Execute directly on the caller's thread.
+                fnCommand();
+                return;
+            }
+
+            try
+            {
+                // Post the command and wait for the owning thread to run it.
+                m_cmdQueue.PostAndWait<void>(std::move(fnCommand)).get();
+            }
+            catch (const std::exception& stdError)
+            {
+                // The camera thread is not running, so this command will never execute.
+                LOG_WARNING(logging::g_qSharedLogger,
+                            "Camera command '{}' was not executed because the camera thread is not running: {}",
+                            szCommandName,
+                            stdError.what());
+            }
+        }
+
+        /******************************************************************************
+         * @brief Wire every snapshot pool on this camera to report a growth-ceiling breach
+         *      the moment it happens, on the producer thread, instead of waiting for the
+         *      periodic diagnostics sweep to notice the flag.
+         *
+         *      The sweep runs every ZED_POOL_DIAGNOSTICS_INTERVAL iterations - about ten
+         *      seconds at 60 FPS. A consumer leaking point-cloud snapshots allocates roughly
+         *      840 MB per second at that frame rate, so the sweep is several gigabytes too
+         *      late to be a useful alarm. On the rover those slots are CUDA device memory,
+         *      where running out is not recoverable.
+         *
+         * @note Call once from the derived camera's constructor, before Start().
+         *
+         * @author clayjay3 (claytonraycowen@gmail.com)
+         * @date 2026-09-07
+         ******************************************************************************/
+        void InstallPoolCeilingHandlers()
+        {
+            // Build one handler per channel so the log names the channel that actually grew.
+            auto MakeHandler = [this](const char* szChannelName)
+            {
+                return [this, szChannelName](const size_t siAllocated, const size_t siCeiling)
+                {
+                    // Submit logger message. Runs on the producer thread inside Acquire(), so
+                    // it must not block or take other locks - logging only.
+                    LOG_ERROR(logging::g_qSharedLogger,
+                              "Stereo camera {} snapshot pool for the '{}' channel just grew past its ceiling ({} slots allocated, ceiling {}). A consumer is "
+                              "almost certainly holding or leaking snapshots; the pool will keep growing until it exhausts memory.",
+                              m_unCameraSerialNumber,
+                              szChannelName,
+                              siAllocated,
+                              siCeiling);
+                };
+            };
+
+            // Install on every channel this camera can publish.
+            m_pubFrameCPU.SetGrowthCeilingHandler(MakeHandler("frame (CPU)"));
+            m_pubFrameGPU.SetGrowthCeilingHandler(MakeHandler("frame (GPU)"));
+            m_pubDepthMeasureCPU.SetGrowthCeilingHandler(MakeHandler("depth measure (CPU)"));
+            m_pubDepthMeasureGPU.SetGrowthCeilingHandler(MakeHandler("depth measure (GPU)"));
+            m_pubDepthImageCPU.SetGrowthCeilingHandler(MakeHandler("depth image (CPU)"));
+            m_pubDepthImageGPU.SetGrowthCeilingHandler(MakeHandler("depth image (GPU)"));
+            m_pubPointCloudCPU.SetGrowthCeilingHandler(MakeHandler("point cloud (CPU)"));
+            m_pubPointCloudGPU.SetGrowthCeilingHandler(MakeHandler("point cloud (GPU)"));
+            m_pubPose.SetGrowthCeilingHandler(MakeHandler("pose"));
+            m_pubFloorPlane.SetGrowthCeilingHandler(MakeHandler("floor plane"));
+            m_pubSensors.SetGrowthCeilingHandler(MakeHandler("sensors"));
+            m_pubObjects.SetGrowthCeilingHandler(MakeHandler("objects"));
+            m_pubBatchedObjects.SetGrowthCeilingHandler(MakeHandler("batched objects"));
+            m_pubStatus.SetGrowthCeilingHandler(MakeHandler("status"));
+        }
 
         /////////////////////////////////////////
         // Declare protected member variables.
@@ -662,6 +736,29 @@ class ZEDCamera : public Camera<cv::Mat>
 
         // ZED Camera specific.
         unsigned int m_unCameraSerialNumber;
+
+        // Control channel in: foreign threads Post() SDK-mutating commands here and the
+        // owning producer thread DrainAll()s them on itself, so all SDK access is single
+        // threaded by construction.
+        CommandQueue m_cmdQueue;
+
+        // Publish-latest data channels out (see accessors above). Every channel is given an
+        // explicit preallocation and growth ceiling so steady state allocates nothing and a
+        // consumer that leaks snapshots trips the ceiling and is logged as an error.
+        pubsub::Publisher<cv::Mat> m_pubFrameCPU{constants::PUBLISHER_POOL_PREALLOC, constants::PUBLISHER_POOL_GROWTH_CEILING};
+        pubsub::Publisher<cv::cuda::GpuMat> m_pubFrameGPU{constants::PUBLISHER_POOL_PREALLOC, constants::PUBLISHER_POOL_GROWTH_CEILING};
+        pubsub::Publisher<cv::Mat> m_pubDepthMeasureCPU{constants::PUBLISHER_POOL_PREALLOC, constants::PUBLISHER_POOL_GROWTH_CEILING};
+        pubsub::Publisher<cv::cuda::GpuMat> m_pubDepthMeasureGPU{constants::PUBLISHER_POOL_PREALLOC, constants::PUBLISHER_POOL_GROWTH_CEILING};
+        pubsub::Publisher<cv::Mat> m_pubDepthImageCPU{constants::PUBLISHER_POOL_PREALLOC, constants::PUBLISHER_POOL_GROWTH_CEILING};
+        pubsub::Publisher<cv::cuda::GpuMat> m_pubDepthImageGPU{constants::PUBLISHER_POOL_PREALLOC, constants::PUBLISHER_POOL_GROWTH_CEILING};
+        pubsub::Publisher<cv::Mat> m_pubPointCloudCPU{constants::PUBLISHER_POOL_PREALLOC, constants::PUBLISHER_POOL_GROWTH_CEILING};
+        pubsub::Publisher<cv::cuda::GpuMat> m_pubPointCloudGPU{constants::PUBLISHER_POOL_PREALLOC, constants::PUBLISHER_POOL_GROWTH_CEILING};
+        pubsub::Publisher<Pose> m_pubPose{constants::PUBLISHER_POOL_PREALLOC, constants::PUBLISHER_POOL_GROWTH_CEILING};
+        pubsub::Publisher<sl::Plane> m_pubFloorPlane{constants::PUBLISHER_POOL_PREALLOC, constants::PUBLISHER_POOL_GROWTH_CEILING};
+        pubsub::Publisher<sl::SensorsData> m_pubSensors{constants::PUBLISHER_POOL_PREALLOC, constants::PUBLISHER_POOL_GROWTH_CEILING};
+        pubsub::Publisher<std::vector<sl::ObjectData>> m_pubObjects{constants::PUBLISHER_POOL_PREALLOC, constants::PUBLISHER_POOL_GROWTH_CEILING};
+        pubsub::Publisher<std::vector<sl::ObjectsBatch>> m_pubBatchedObjects{constants::PUBLISHER_POOL_PREALLOC, constants::PUBLISHER_POOL_GROWTH_CEILING};
+        pubsub::Publisher<CameraStatus> m_pubStatus{constants::PUBLISHER_POOL_PREALLOC, constants::PUBLISHER_POOL_GROWTH_CEILING};
 
     private:
         /////////////////////////////////////////

@@ -147,3 +147,30 @@ TEST_F(BasicCamTests, GetCameraLocation)
     // Check camera location.
     EXPECT_EQ(basicCam.GetCameraLocation(), "/dev/video0");
 }
+
+/******************************************************************************
+ * @brief Test the publish-latest frame channel. Runs without real camera hardware:
+ *      nothing is ever published, so Get() must return nullptr rather than blocking,
+ *      and the subscription plumbing must be reachable and correct.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
+ ******************************************************************************/
+TEST_F(BasicCamTests, FramePublisher)
+{
+    // Create a BasicCam object (the device will not open in CI, so nothing publishes).
+    BasicCam basicCam("/dev/video0", 1280, 720, 30, PIXEL_FORMATS::eBGRA, 90.0, 60.0, false, 1);
+
+    // Taking a Reader is the only way to read this channel, and holding it is what registers
+    // demand. The camera exposes no Publisher, so a consumer cannot publish into the channel.
+    pubsub::Reader<cv::Mat> rdFrames = basicCam.GetFrameReader();
+    EXPECT_TRUE(rdFrames.IsActive());
+
+    // Reading with nothing published must return null immediately rather than blocking.
+    EXPECT_EQ(rdFrames.Get(), nullptr);
+
+    // Releasing the handle drops demand and makes the reader inactive.
+    rdFrames.Release();
+    EXPECT_FALSE(rdFrames.IsActive());
+    EXPECT_EQ(rdFrames.Get(), nullptr);
+}
