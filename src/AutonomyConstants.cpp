@@ -143,6 +143,10 @@ namespace constants
     // blocks) but the breach is flagged and logged as an error, so a consumer that leaks or
     // indefinitely holds snapshots surfaces immediately instead of quietly growing toward an OOM.
     const size_t PUBLISHER_POOL_GROWTH_CEILING = 24;
+    // How long a detector blocks waiting for a camera frame it has not processed yet before giving its loop a turn.
+    // Detectors wake the moment a new frame is published; this only bounds how long a stalled or stopping camera can
+    // hold a detector's loop (and therefore its shutdown).
+    const std::chrono::milliseconds DETECTOR_FRAME_WAIT_TIMEOUT = std::chrono::milliseconds(100);
     // How often a disconnected camera retries opening its hardware. The producer thread stays
     // alive and idle between attempts, so startup order and hot-plugging both work.
     const std::chrono::milliseconds CAMERA_RECONNECT_RETRY_INTERVAL = std::chrono::milliseconds(5000);

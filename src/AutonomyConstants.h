@@ -145,6 +145,7 @@ namespace constants
     extern const unsigned long long ZED_POOL_DIAGNOSTICS_INTERVAL;
     extern const size_t PUBLISHER_POOL_PREALLOC;
     extern const size_t PUBLISHER_POOL_GROWTH_CEILING;
+    extern const std::chrono::milliseconds DETECTOR_FRAME_WAIT_TIMEOUT;
     extern const std::chrono::milliseconds CAMERA_RECONNECT_RETRY_INTERVAL;
     extern const std::chrono::milliseconds SIM_STREAM_RECONNECT_RETRY_INTERVAL;
     extern const std::chrono::milliseconds SIM_STREAM_CLOSE_TIMEOUT;

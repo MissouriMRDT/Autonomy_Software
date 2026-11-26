@@ -211,11 +211,23 @@ bool ObjectDetector::LoadLatestCameraFrames()
         // Check if the ZED camera is returning cv::cuda::GpuMat or cv::Mat.
         if (m_bUsingGpuMats)
         {
-            // Load both GPU snapshots once into locals.
+            // Block until the camera publishes a point cloud this detector has not processed yet, instead of polling on
+            // a timer. The point cloud is the last channel a ZED camera publishes for a grab, so once it is here the
+            // frame from the same grab is too. The timeout stops a stalled or stopping camera from holding this loop.
+            pubsub::SharedSnapshot<cv::cuda::GpuMat> pCloudSnapshot =
+                m_rdCameraPointCloudGPU.WaitForNewer(m_ullLastProcessedCloudSequence, constants::DETECTOR_FRAME_WAIT_TIMEOUT);
             pubsub::SharedSnapshot<cv::cuda::GpuMat> pFrameSnapshot = m_rdCameraFrameGPU.Get();
-            pubsub::SharedSnapshot<cv::cuda::GpuMat> pCloudSnapshot = m_rdCameraPointCloudGPU.Get();
+            // Nothing new before the timeout.
+            if (pCloudSnapshot == nullptr)
+            {
+                // Count the skip so the short circuit can be verified, then bail out.
+                m_ullSkippedFrameCount.fetch_add(1, std::memory_order_relaxed);
+                return false;
+            }
+            // Never wait on this point cloud again, even if the pass is skipped below.
+            m_ullLastProcessedCloudSequence = pCloudSnapshot->ullSequence;
             // Nothing has been published yet.
-            if (pFrameSnapshot == nullptr || pCloudSnapshot == nullptr)
+            if (pFrameSnapshot == nullptr)
             {
                 // Submit logger message.
                 LOG_WARNING(logging::g_qSharedLogger, "ObjectDetector unable to get point cloud or frame from ZEDCam!");
@@ -250,11 +262,21 @@ bool ObjectDetector::LoadLatestCameraFrames()
         }
         else
         {
-            // Load both CPU snapshots once into locals.
+            // Block until the camera publishes a point cloud this detector has not processed yet. See the GPU path above.
+            pubsub::SharedSnapshot<cv::Mat> pCloudSnapshot =
+                m_rdCameraPointCloudCPU.WaitForNewer(m_ullLastProcessedCloudSequence, constants::DETECTOR_FRAME_WAIT_TIMEOUT);
             pubsub::SharedSnapshot<cv::Mat> pFrameSnapshot = m_rdCameraFrameCPU.Get();
-            pubsub::SharedSnapshot<cv::Mat> pCloudSnapshot = m_rdCameraPointCloudCPU.Get();
+            // Nothing new before the timeout.
+            if (pCloudSnapshot == nullptr)
+            {
+                // Count the skip so the short circuit can be verified, then bail out.
+                m_ullSkippedFrameCount.fetch_add(1, std::memory_order_relaxed);
+                return false;
+            }
+            // Never wait on this point cloud again, even if the pass is skipped below.
+            m_ullLastProcessedCloudSequence = pCloudSnapshot->ullSequence;
             // Nothing has been published yet.
-            if (pFrameSnapshot == nullptr || pCloudSnapshot == nullptr)
+            if (pFrameSnapshot == nullptr)
             {
                 // Submit logger message.
                 LOG_WARNING(logging::g_qSharedLogger, "ObjectDetector unable to get point cloud or regular frame from ZEDCam!");
@@ -292,13 +314,14 @@ bool ObjectDetector::LoadLatestCameraFrames()
     }
     else
     {
-        // Load the basic camera's frame snapshot once into a local.
-        pubsub::SharedSnapshot<cv::Mat> pFrameSnapshot = m_rdCameraFrameCPU.Get();
-        // Nothing has been published yet.
+        // Block until the camera publishes a frame this detector has not processed yet, instead of polling on a timer.
+        // The timeout stops a stalled or stopping camera from holding this loop.
+        pubsub::SharedSnapshot<cv::Mat> pFrameSnapshot = m_rdCameraFrameCPU.WaitForNewer(m_ullLastProcessedFrameSequence, constants::DETECTOR_FRAME_WAIT_TIMEOUT);
+        // Nothing new before the timeout.
         if (pFrameSnapshot == nullptr)
         {
-            // Submit logger message.
-            LOG_WARNING(logging::g_qSharedLogger, "ObjectDetector unable to get RGB image from BasicCam!");
+            // Count the skip so the short circuit can be verified, then bail out.
+            m_ullSkippedFrameCount.fetch_add(1, std::memory_order_relaxed);
             return false;
         }
         // Skip the pass entirely if the camera has not published a new frame.

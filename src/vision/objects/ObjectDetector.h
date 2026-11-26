@@ -210,6 +210,7 @@ class ObjectDetector : public AutonomyThread<void>
         // to skip an entire detection pass when the camera has not published a new frame yet.
 
         unsigned long long m_ullLastProcessedFrameSequence = 0;
+        unsigned long long m_ullLastProcessedCloudSequence = 0;         // Last point cloud this detector waited for. ZED cameras only.
         std::atomic<unsigned long long> m_ullMismatchedGrabCount{0};    // Passes skipped because frame and cloud came from different grabs.
         std::atomic<unsigned long long> m_ullSkippedFrameCount{0};
 
