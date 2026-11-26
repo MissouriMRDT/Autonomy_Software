@@ -76,10 +76,9 @@ namespace tracking
         bool bMatchedOldTracker = false;
 
         // Loop through the existing trackers to find the best match for the given bounding box.
-        for (const std::pair<int, std::shared_ptr<cv::Rect2d>>& stdEntry : m_mBoundingBoxes)
+        for (const auto& [nID, pTrackedBox] : m_mBoundingBoxes)
         {
-            int nID     = stdEntry.first;
-            double dIOU = this->CalculateIOU(*stdEntry.second, *cvBoundingBox);
+            double dIOU = this->CalculateIOU(*pTrackedBox, *cvBoundingBox);
             if (dIOU > dBestIOU)
             {
                 dBestIOU       = dIOU;
@@ -231,12 +230,12 @@ namespace tracking
         m_mTimeSinceLastGroundTruthDetection.clear();
 
         // Set the bounding boxes to 0,0,0,0.
-        for (const std::pair<int, std::shared_ptr<cv::Rect2d>>& stdEntry : m_mBoundingBoxes)
+        for (const auto& [nID, pTrackedBox] : m_mBoundingBoxes)
         {
-            stdEntry.second->x      = 0;
-            stdEntry.second->y      = 0;
-            stdEntry.second->width  = 0;
-            stdEntry.second->height = 0;
+            pTrackedBox->x      = 0;
+            pTrackedBox->y      = 0;
+            pTrackedBox->width  = 0;
+            pTrackedBox->height = 0;
         }
         // Clear the bounding boxes.
         m_mBoundingBoxes.clear();
