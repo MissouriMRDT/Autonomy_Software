@@ -30,10 +30,11 @@ StateMachineHandler::StateMachineHandler()
 
     // Set RoveComm Node callbacks.
     using namespace manifest::Autonomy::Commands;
-    network::g_pRoveCommUDPNode->On<STARTAUTONOMY>([this](const auto& stPacket) { AutonomyStartCallback(stPacket); });
-    network::g_pRoveCommUDPNode->On<DISABLEAUTONOMY>([this](const auto& stPacket) { AutonomyStopCallback(stPacket); });
-    network::g_pRoveCommUDPNode->On<CLEARWAYPOINTS>([this](const auto& stPacket) { ClearWaypointsCallback(stPacket); });
-    network::g_pRoveCommUDPNode->On<manifest::PMS::Telemetry::CURRENTANDVOLTAGE>([this](const auto& stPacket) { PMSCellVoltageCallback(stPacket); });
+    m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<STARTAUTONOMY>([this](const auto& stPacket) { AutonomyStartCallback(stPacket); }));
+    m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<DISABLEAUTONOMY>([this](const auto& stPacket) { AutonomyStopCallback(stPacket); }));
+    m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<CLEARWAYPOINTS>([this](const auto& stPacket) { ClearWaypointsCallback(stPacket); }));
+    m_vRoveCommCallbacks.push_back(
+        network::g_pRoveCommUDPNode->On<manifest::PMS::Telemetry::CURRENTANDVOLTAGE>([this](const auto& stPacket) { PMSCellVoltageCallback(stPacket); }));
 
     // Initialize member variables.
     m_pMainCam           = globals::g_pCameraHandler->GetZED(CameraHandler::ZEDCamName::eHeadMainCam);
@@ -56,6 +57,16 @@ StateMachineHandler::StateMachineHandler()
  ******************************************************************************/
 StateMachineHandler::~StateMachineHandler()
 {
+    // Unregister this object's RoveComm callbacks before anything they touch is torn down. Clear() waits for a
+    // callback that is already running, so once this returns none can reach this object.
+    if (network::g_pRoveCommUDPNode != nullptr)
+    {
+        for (const rovecomm::CallbackHandle& stHandle : m_vRoveCommCallbacks)
+        {
+            network::g_pRoveCommUDPNode->Clear(stHandle);
+        }
+    }
+
     // Check if state machine is running.
     if (this->GetThreadState() == AutonomyThreadState::eRunning)
     {

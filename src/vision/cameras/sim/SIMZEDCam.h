@@ -90,6 +90,7 @@ class SIMZEDCam : public ZEDCamera
         // Declare private member variables.
         /////////////////////////////////////////
 
+        std::vector<rovecomm::CallbackHandle> m_vRoveCommCallbacks;    // This object's RoveComm callbacks, cleared in the destructor.
         // ZED Camera specific.
 
         std::string m_szCameraPath;

@@ -30,12 +30,12 @@ WaypointHandler::WaypointHandler()
 {
     // Set RoveComm callbacks.
     using namespace manifest::Autonomy::Commands;
-    network::g_pRoveCommUDPNode->On<ADDPOSITIONLEG>([this](const auto& stPacket) { AddPositionLegCallback(stPacket); });
-    network::g_pRoveCommUDPNode->On<ADDMARKERLEG>([this](const auto& stPacket) { AddMarkerLegCallback(stPacket); });
-    network::g_pRoveCommUDPNode->On<ADDOBJECTLEG>([this](const auto& stPacket) { AddObjectLegCallback(stPacket); });
-    network::g_pRoveCommUDPNode->On<ADDOBSTACLE>([this](const auto& stPacket) { AddObstacleCallback(stPacket); });
-    network::g_pRoveCommUDPNode->On<CLEARWAYPOINTS>([this](const auto& stPacket) { ClearWaypointsCallback(stPacket); });
-    network::g_pRoveCommUDPNode->On<CLEAROBSTACLES>([this](const auto& stPacket) { ClearObstaclesCallback(stPacket); });
+    m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<ADDPOSITIONLEG>([this](const auto& stPacket) { AddPositionLegCallback(stPacket); }));
+    m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<ADDMARKERLEG>([this](const auto& stPacket) { AddMarkerLegCallback(stPacket); }));
+    m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<ADDOBJECTLEG>([this](const auto& stPacket) { AddObjectLegCallback(stPacket); }));
+    m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<ADDOBSTACLE>([this](const auto& stPacket) { AddObstacleCallback(stPacket); }));
+    m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<CLEARWAYPOINTS>([this](const auto& stPacket) { ClearWaypointsCallback(stPacket); }));
+    m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<CLEAROBSTACLES>([this](const auto& stPacket) { ClearObstaclesCallback(stPacket); }));
 }
 
 /******************************************************************************
@@ -47,7 +47,15 @@ WaypointHandler::WaypointHandler()
  ******************************************************************************/
 WaypointHandler::~WaypointHandler()
 {
-    // Nothing to destroy.
+    // Unregister this object's RoveComm callbacks before anything they touch is torn down. Clear() waits for a
+    // callback that is already running, so once this returns none can reach this object.
+    if (network::g_pRoveCommUDPNode != nullptr)
+    {
+        for (const rovecomm::CallbackHandle& stHandle : m_vRoveCommCallbacks)
+        {
+            network::g_pRoveCommUDPNode->Clear(stHandle);
+        }
+    }
 }
 
 /******************************************************************************

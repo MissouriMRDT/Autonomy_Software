@@ -46,6 +46,7 @@ class StateMachineHandler : private AutonomyThread<void>
         /////////////////////////////////////////
         // Declare private class member variables.
         /////////////////////////////////////////
+        std::vector<rovecomm::CallbackHandle> m_vRoveCommCallbacks;    // This object's RoveComm callbacks, cleared in the destructor.
         std::shared_ptr<statemachine::State> m_pCurrentState;
         std::shared_ptr<statemachine::State> m_pPreviousState;
         std::unordered_map<statemachine::States, std::shared_ptr<statemachine::State>> m_umSavedStates;

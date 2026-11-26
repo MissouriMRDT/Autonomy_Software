@@ -87,6 +87,7 @@ class WaypointHandler
         // Declare private member variables.
         /////////////////////////////////////////
 
+        std::vector<rovecomm::CallbackHandle> m_vRoveCommCallbacks;    // This object's RoveComm callbacks, cleared in the destructor.
         std::vector<geoops::Waypoint> m_vWaypointList;
         std::shared_mutex m_muWaypointsMutex;
         std::unordered_map<std::string, std::vector<geoops::Waypoint>> m_umStoredPaths;

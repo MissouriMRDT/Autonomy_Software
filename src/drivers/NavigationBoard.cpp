@@ -47,9 +47,9 @@ NavigationBoard::NavigationBoard()
 
         // Set RoveComm callbacks.
         using namespace manifest::Nav::Telemetry;
-        network::g_pRoveCommUDPNode->On<GPSLATLONALT>([this](const auto& stPacket) { ProcessGPSData(stPacket); });
+        m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<GPSLATLONALT>([this](const auto& stPacket) { ProcessGPSData(stPacket); }));
         // network::g_pRoveCommUDPNode->On<ACCURACYDATA>([this](const auto& stPacket) { ProcessAccuracyData(stPacket); });
-        network::g_pRoveCommUDPNode->On<COMPASSDATA>([this](const auto& stPacket) { ProcessCompassData(stPacket); });
+        m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<COMPASSDATA>([this](const auto& stPacket) { ProcessCompassData(stPacket); }));
     }
 }
 
@@ -60,7 +60,18 @@ NavigationBoard::NavigationBoard()
  * @author clayjay3 (claytonraycowen@gmail.com)
  * @date 2023-09-23
  ******************************************************************************/
-NavigationBoard::~NavigationBoard() {}
+NavigationBoard::~NavigationBoard()
+{
+    // Unregister this object's RoveComm callbacks before anything they touch is torn down. Clear() waits for a
+    // callback that is already running, so once this returns none can reach this object.
+    if (network::g_pRoveCommUDPNode != nullptr)
+    {
+        for (const rovecomm::CallbackHandle& stHandle : m_vRoveCommCallbacks)
+        {
+            network::g_pRoveCommUDPNode->Clear(stHandle);
+        }
+    }
+}
 
 /******************************************************************************
  * @brief Accessor for most recent GPS data received from NavBoard.

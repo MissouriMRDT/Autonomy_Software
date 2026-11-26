@@ -66,6 +66,7 @@ class NavigationBoard
         // Declare private member variables.
         /////////////////////////////////////////
 
+        std::vector<rovecomm::CallbackHandle> m_vRoveCommCallbacks;         // This object's RoveComm callbacks, cleared in the destructor.
         geoops::GPSCoordinate m_stLocation;                                 // Store current global position in UTM format.
         double m_dHeading;                                                  // Store current GPS heading.
         double m_dHeadingAccuracy;                                          // Store current GPS heading accuracy in degrees.

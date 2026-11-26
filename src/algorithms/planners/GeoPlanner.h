@@ -250,6 +250,7 @@ namespace pathplanners
             ////////////////////////////////////
             // Private member variables.
             ////////////////////////////////////
+            std::vector<rovecomm::CallbackHandle> m_vRoveCommCallbacks;    // This object's RoveComm callbacks, cleared in the destructor.
 
             // Extracted algorithmic magic numbers / Configurable parameters
             double m_dTileSize;                  // Size of the database grid tiles in meters.

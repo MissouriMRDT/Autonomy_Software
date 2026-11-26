@@ -110,7 +110,8 @@ SIMZEDCam::SIMZEDCam(const std::string szCameraPath,
         network::g_pRoveCommUDPNode->Subscribe(stIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);
 
         // Set RoveComm callbacks.
-        network::g_pRoveCommUDPNode->On<manifest::RoveSoSimulator::Telemetry::IMU>([this](const auto& stPacket) { ProcessIMUData(stPacket); });
+        m_vRoveCommCallbacks.push_back(
+            network::g_pRoveCommUDPNode->On<manifest::RoveSoSimulator::Telemetry::IMU>([this](const auto& stPacket) { ProcessIMUData(stPacket); }));
     }
 
     // Set max FPS of the ThreadedContinuousCode method.
@@ -126,6 +127,16 @@ SIMZEDCam::SIMZEDCam(const std::string szCameraPath,
  ******************************************************************************/
 SIMZEDCam::~SIMZEDCam()
 {
+    // Unregister this object's RoveComm callbacks before anything they touch is torn down. Clear() waits for a
+    // callback that is already running, so once this returns none can reach this object.
+    if (network::g_pRoveCommUDPNode != nullptr)
+    {
+        for (const rovecomm::CallbackHandle& stHandle : m_vRoveCommCallbacks)
+        {
+            network::g_pRoveCommUDPNode->Clear(stHandle);
+        }
+    }
+
     // Close the WebRTC connections.
     if (m_pRGBStream)
     {

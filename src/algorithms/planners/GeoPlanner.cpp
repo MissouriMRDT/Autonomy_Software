@@ -80,7 +80,7 @@ namespace pathplanners
         // Bind RoveComm UDP Node network callbacks if available.
         if (network::g_pRoveCommUDPNode != nullptr)
         {
-            network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::SETMINTRAVSCORE>(
+            m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::SETMINTRAVSCORE>(
                 [this](const auto& stPacket)
                 {
                     // Extract minimum travel score from incoming packet.
@@ -93,8 +93,8 @@ namespace pathplanners
                                    "Incoming Packet: Setting GeoPlanner minimum travel score to {}. The tile cache has also been cleared.",
                                    this->m_dMinTravScore);
                     }
-                });
-            network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::SETBETABIAS>(
+                }));
+            m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::SETBETABIAS>(
                 [this](const auto& stPacket)
                 {
                     // Extract beta bias from incoming packet.
@@ -104,7 +104,7 @@ namespace pathplanners
 
                         LOG_NOTICE(logging::g_qSharedLogger, "Incoming Packet: Setting GeoPlanner beta bias to {}", this->m_dBeta);
                     }
-                });
+                }));
         }
 
         LOG_INFO(logging::g_qSharedLogger, "GeoPlanner initialized successfully with a defined tile fetch size of {} meters.", std::to_string(m_dTileSize));
@@ -118,7 +118,15 @@ namespace pathplanners
      ******************************************************************************/
     GeoPlanner::~GeoPlanner()
     {
-        // Smart pointers and standard containers clean themselves up automatically.
+        // Unregister this object's RoveComm callbacks before anything they touch is torn down. Clear() waits for a
+        // callback that is already running, so once this returns none can reach this object.
+        if (network::g_pRoveCommUDPNode != nullptr)
+        {
+            for (const rovecomm::CallbackHandle& stHandle : m_vRoveCommCallbacks)
+            {
+                network::g_pRoveCommUDPNode->Clear(stHandle);
+            }
+        }
     }
 
     /******************************************************************************

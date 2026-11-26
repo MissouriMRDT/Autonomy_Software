@@ -52,7 +52,7 @@ DriveBoard::DriveBoard()
     // Set RoveComm callbacks.
     if (network::g_pRoveCommUDPNode)
     {
-        network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::SETMAXSPEED>(
+        m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::SETMAXSPEED>(
             [this](const auto& stPacket)
             {
                 // Clamp the incoming multiplier to [0.0, 1.0].
@@ -65,7 +65,7 @@ DriveBoard::DriveBoard()
 
                 // Submit logger message.
                 LOG_NOTICE(logging::g_qSharedLogger, "Incoming SETMAXSPEED: {}", fClampedMultiplier);
-            });
+            }));
     }
 }
 
@@ -78,6 +78,16 @@ DriveBoard::DriveBoard()
  ******************************************************************************/
 DriveBoard::~DriveBoard()
 {
+    // Unregister this object's RoveComm callbacks before anything they touch is torn down. Clear() waits for a
+    // callback that is already running, so once this returns none can reach this object.
+    if (network::g_pRoveCommUDPNode != nullptr)
+    {
+        for (const rovecomm::CallbackHandle& stHandle : m_vRoveCommCallbacks)
+        {
+            network::g_pRoveCommUDPNode->Clear(stHandle);
+        }
+    }
+
     // Stop drivetrain.
     this->SendStop();
 }
