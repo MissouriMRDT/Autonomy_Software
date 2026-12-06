@@ -1,0 +1,74 @@
+#!/bin/bash
+set -euo pipefail
+
+# Set Working Directory
+cd /tmp
+
+# Install Variables
+OPENCV_VERSION="4.12.0"
+
+echo "Building OpenVC Version ${OPENCV_VERSION}."
+
+# Delete Old Packages
+rm -rf /tmp/pkg
+rm -rf /tmp/opencv_contrib
+rm -rf /tmp/opencv
+
+# Create Package Directory
+mkdir -p /tmp/pkg/opencv_${OPENCV_VERSION}_amd64/usr/local
+mkdir -p /tmp/pkg/opencv_${OPENCV_VERSION}_amd64/DEBIAN
+
+# Create Control File
+{
+    echo "Package: opencv-mrdt"
+    echo "Version: ${OPENCV_VERSION}"
+    echo "Maintainer: OpenCV"
+    echo "Depends:"
+    echo "Architecture: amd64"
+    echo "Homepage: https://opencv.org/"
+    echo "Description: A prebuilt version of OpenCV with Cuda support. Made by the Mars Rover Design Team."
+} > /tmp/pkg/opencv_${OPENCV_VERSION}_amd64/DEBIAN/control
+
+# Download OpenCV
+git clone --depth 1 --branch ${OPENCV_VERSION} https://github.com/opencv/opencv.git
+git clone --depth 1 --branch ${OPENCV_VERSION} https://github.com/opencv/opencv_contrib.git
+mkdir opencv/build
+cd opencv/build
+
+# Build OpenCV
+cmake \
+-D CMAKE_BUILD_TYPE=RELEASE \
+-D CMAKE_INSTALL_PREFIX=/tmp/pkg/opencv_${OPENCV_VERSION}_amd64/usr/local \
+-D INSTALL_PYTHON_EXAMPLES=OFF \
+-D INSTALL_C_EXAMPLES=OFF \
+-D BUILD_SHARED_LIBS=ON \
+-D WITH_CSTRIPES=ON \
+-D BUILD_opencv_tracking=ON \
+-D ENABLE_FAST_MATH=1 \
+-D WITH_TBB=ON \
+-D WITH_IPP=ON \
+-D WITH_FFMPEG=ON \
+-D OPENCV_EXTRA_MODULES_PATH=/tmp/opencv_contrib/modules ..
+
+# Install OpenCV
+cat /proc/cpuinfo | grep "processor" | wc -l | xargs make -j
+make install
+ldconfig
+
+# Cleanup Install
+cd ../..
+rm -rf opencv_contrib
+rm -rf opencv
+
+# Create Package
+dpkg --build /tmp/pkg/opencv_${OPENCV_VERSION}_amd64
+
+# Create Package Directory
+mkdir -p /tmp/pkg/deb
+
+# Copy Package
+cp /tmp/pkg/opencv_${OPENCV_VERSION}_amd64.deb /tmp/pkg/deb/opencv_${OPENCV_VERSION}_amd64.deb
+
+# Copy Package to NoNVIDIAFinal directory (temporary, appropriate action is to save the package to a repository)
+echo "Copying package to NoNVIDIAFinal directory."
+cp -v /tmp/pkg/opencv_${OPENCV_VERSION}_amd64.deb /workspaces/Autonomy_Software/.devcontainer/NoNVIDIAFinal/
