@@ -578,5 +578,8 @@ FodyWeavers.xsd
 # JetBrains Rider
 *.sln.iml
 
+# Pre-compiled packages in devcontainer folder
+.devcontainer/NoNVIDIAFinal/*.deb
+
 ### VisualStudio Patch ###
 # Additional files built by Visual Studio
