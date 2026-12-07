@@ -45,13 +45,23 @@ cmake -G Ninja \
     -DCMAKE_INSTALL_PREFIX=/tmp/pkg/qt6_${QT6_VERSION}_amd64/usr/local \
     ..
 
+echo "Before qt6 base build"
+
 # Build and install qt6 base
 ninja
 ninja install
 
+echo "After qt6 base build, before temp directory cleanup"
+
 # Cleanup sources after install of qt6 base
 cd /tmp
 rm -rf qt6
+
+echo "After temp directory cleanup, before qt6 shadertools build"
+
+# Cleanup previous qtshadertools build if it exists
+cd /tmp
+rm -rf qtshadertools
 
 # Build qt6 shadertools (from the qtshadertools repository)
 git clone --depth 1 --branch v${QT6_VERSION} https://code.qt.io/qt/qtshadertools.git
@@ -65,13 +75,27 @@ cmake -G Ninja \
     -DCMAKE_PREFIX_PATH=/tmp/pkg/qt6_${QT6_VERSION}_amd64/usr/local \
     ..
 
+echo "Before build"
+read -n 1 -s -r -p "Press any key to continue..."
+echo
+
+
 # Build and install qt6 shadertools.
 ninja
 ninja install
 
+echo "After build cleaning up file sources"
+read -n 1 -s -r -p "Press any key to continue..."
+echo
+
+
 # Cleanup sources after install of qt6 shadertools
 cd /tmp
 rm -rf qtshadertools
+
+echo "After removing temp folder"
+read -n 1 -s -r -p "Press any key to continue..."
+echo
 
 # Build qt6 quick (from the qtdeclarative repository)
 git clone --depth 1 --branch v${QT6_VERSION} https://code.qt.io/qt/qtdeclarative.git qt6_quick
