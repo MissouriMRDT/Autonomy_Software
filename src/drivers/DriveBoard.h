@@ -3,7 +3,7 @@
  * 		the Rover.
  *
  * @file DriveBoard.h
- * @author Eli Byrd (edbgkk@mst.edu)
+ * @author ajbuter (aiden.buter@gmail.com), clayjay3 (claytonraycowen@gmail.com)
  * @date 2023-06-18
  *
  * @copyright Copyright Mars Rover Design Team 2023 - All Rights Reserved
@@ -12,24 +12,24 @@
 #ifndef DRIVEBOARD_H
 #define DRIVEBOARD_H
 
-#include "../algorithms/kinematics/DifferentialDrive.hpp"
+#include "../algorithms/kinematics/SwerveDrive.hpp"
 
 /// \cond
 #include "../AutonomyConstants.h"
 #include <RoveComm/RoveComm.h>
 #include <RoveComm/RoveCommManifest.h>
-#include <array>
+#include <memory>
 #include <shared_mutex>
 
 /// \endcond
 
 /******************************************************************************
  * @brief This class handles communication with the drive board on the rover by
- *      sending RoveComm packets over the network.
+ *      sending RoveComm planar twist packets over the network.
  *
  *
- * @author clayjay3 (claytonraycowen@gmail.com)
- * @date 2023-09-21
+ * @author ajbuter (aiden.buter@gmail.com)
+ * @date 2026-12-09
  ******************************************************************************/
 class DriveBoard
 {
@@ -44,15 +44,18 @@ class DriveBoard
 
         DriveBoard();
         ~DriveBoard();
-        diffdrive::DrivePowers CalculateMove(const double dGoalSpeed,
-                                             const double dGoalHeading,
-                                             const double dActualHeading,
-                                             const diffdrive::DifferentialControlMethod eKinematicsMethod = diffdrive::DifferentialControlMethod::eArcadeDrive,
-                                             const bool bDriveBackwards                                   = false,
-                                             const bool bAlwaysProgressForward                            = false,
-                                             const bool bSquareControlInput                               = false,
-                                             const bool bCurvatureDriveAllowTurningWhileStopped           = true);
-        void SendDrive(const diffdrive::DrivePowers& stDrivePowers, const bool bEnableVariableDriveEffort = true);
+        swervedrive::DriveTwist CalculateMove(const double dGoalSpeed,
+                                              const double dGoalHeading,
+                                              const double dActualHeading,
+                                              const bool bDriveBackwards     = false,
+                                              const bool bPreventPointTurns  = false,
+                                              const bool bSquareControlInput = false);
+        swervedrive::DriveTwist CalculateHolonomicMove(const double dWorldEast,
+                                                       const double dWorldNorth,
+                                                       const double dGoalHeading,
+                                                       const double dActualHeading,
+                                                       const bool bSquareControlInput = false);
+        void SendDrive(const swervedrive::DriveTwist& stDriveTwist, const bool bEnableVariableDriveEffort = true);
         void SendStop();
         float VariableDriveEffort();
 
@@ -66,7 +69,7 @@ class DriveBoard
         // Getters
         /////////////////////////////////////////
 
-        diffdrive::DrivePowers GetDrivePowers() const;
+        swervedrive::DriveTwist GetDriveTwist() const;
         float GetMaxDriveEffort() const;
 
     private:
@@ -74,8 +77,8 @@ class DriveBoard
         // Declare private member variables.
         /////////////////////////////////////////
 
-        diffdrive::DrivePowers m_stDrivePowers;                // Struct used to store the left and right drive powers of the robot.
-        std::unique_ptr<controllers::PIDController> m_pPID;    // The PID controller used for drive towards a heading.
+        swervedrive::DriveTwist m_stDriveTwist;                // Struct used to store the rover-centric planar twist (vx, vy, vr) of the robot.
+        std::unique_ptr<controllers::PIDController> m_pPID;    // The PID controller used for driving towards a heading.
         float m_fDriveEffortMultiplier;                        // The current drive effort multiplier. This is adjusted over RoveComm.
         mutable std::shared_mutex m_muDriveEffortMutex;        // Mutex used for changing the drive efforts.
         const float m_fMinSlope = constants::DRIVE_BOARD_MIN_SLOPE;
@@ -89,7 +92,6 @@ class DriveBoard
         /////////////////////////////////////////
         // Declare private methods.
         /////////////////////////////////////////
-
         /******************************************************************************
          * @brief Callback function that is called whenever RoveComm receives a new SETMAXSPEED packet.
          *
