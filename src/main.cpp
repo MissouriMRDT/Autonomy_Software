@@ -367,14 +367,15 @@ int main()
                     }
                     else if (chTerminalInput == 'd' || chTerminalInput == 'D')
                     {
-                        // Get the current drive powers from the drive board.
-                        diffdrive::DrivePowers stCurrentDrivePowers = globals::g_pDriveBoard->GetDrivePowers();
-                        // Assemble a string to print containing data about the drive powers.
-                        std::string szDrivePowersInfo = "\n--------[ Drive Powers Info ]--------\n";
-                        szDrivePowersInfo += "Left Power: " + std::to_string(stCurrentDrivePowers.dLeftDrivePower) + "\n";
-                        szDrivePowersInfo += "Right Power: " + std::to_string(stCurrentDrivePowers.dRightDrivePower) + "\n";
+                        // Get the current drive twist from the drive board.
+                        swervedrive::DriveTwist stCurrentDriveTwist = globals::g_pDriveBoard->GetDriveTwist();
+                        // Assemble a string to print containing data about the drive twist.
+                        std::string szDriveTwistInfo = "\n--------[ Drive Twist Info ]--------\n";
+                        szDriveTwistInfo += "Vx (Strafe): " + std::to_string(stCurrentDriveTwist.dVx) + "\n";
+                        szDriveTwistInfo += "Vy (Forward): " + std::to_string(stCurrentDriveTwist.dVy) + "\n";
+                        szDriveTwistInfo += "Vr (Rotation): " + std::to_string(stCurrentDriveTwist.dVr) + "\n";
                         // Submit logger message.
-                        LOG_NOTICE(logging::g_qSharedLogger, "{}", szDrivePowersInfo);
+                        LOG_NOTICE(logging::g_qSharedLogger, "{}", szDriveTwistInfo);
                     }
                     else if (chTerminalInput == 't' || chTerminalInput == 'T')
                     {
