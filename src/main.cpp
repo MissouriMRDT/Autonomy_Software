@@ -318,7 +318,7 @@ int main()
                                    "Press 'f' or 'F' to print FPS stats to the log file.\n"
                                    "Press 'p' or 'P' to print rover pose info to the log file.\n"
                                    "Press 's' or 'S' to print sensor data to the log file.\n"
-                                   "Press 'd' or 'D' to print current drive powers.\n"
+                                   "Press 'd' or 'D' to print current Drive Twist Info.\n"
                                    "Press 't' or 'T' to print tag detection info to the log file.\n"
                                    "Press 'm' or 'M' to print object detection info to the log file.\n"
                                    "Press 'q' or 'Q' to quit the program.\n"
