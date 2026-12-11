@@ -70,35 +70,28 @@ DriveBoard::~DriveBoard()
 }
 
 /******************************************************************************
- * @brief This method determines drive powers to make the Rover drive towards a
- * given heading at a given speed
+ * @brief This method determines a rover-centric twist command to make the Rover
+ * drive towards a given heading at a given forward/backward speed.
  *
- * @param dGoalSpeed - The speed to drive at (-1 to 1)
+ * @param dGoalSpeed - The forward/backward speed to drive at (-1 to 1).
  * @param dGoalHeading - The angle to drive towards. (0 - 360) 0 is North.
- * @param dActualHeading - The real angle that the Rover is current facing.
- * @param eKinematicsMethod - The kinematics model to use for differential drive control. Enum within DifferentialDrive.hpp
- * @param bDriveBackwards - If true, the rover will drive backwards while trying to hit the heading. This is used for the "backwards" mode of the drive control.
- * @param bPreventPointTurns - If true, the rover will always maintain linear movement (forward or backward). Point turns will not be allowed.
+ * @param dActualHeading - The real angle that the Rover is currently facing.
+ * @param bDriveBackwards - If true, the rover will drive backwards while trying to hit the heading.
+ * @param bPreventPointTurns - If true, the rover will maintain linear movement rather than scaling forward speed down on sharp turns.
  * @param bSquareControlInput - If true, the control input will be squared before being applied.
- * @param bCurvatureDriveAllowTurningWhileStopped - If true, the curvature drive method will allow turning while the rover is stopped.
- * @return diffdrive::DrivePowers - A struct containing two values. (left power, right power)
+ * @return swervedrive::DriveTwist - A struct containing (vx, vy, vr).
  *
- * @author clayjay3 (claytonraycowen@gmail.com)
- * @date 2026-04-24
+ * @author ajbuter (aiden.buter@gmail.com)
+ * @date 2026-12-09
  ******************************************************************************/
-diffdrive::DrivePowers DriveBoard::CalculateMove(const double dGoalSpeed,
-                                                 const double dGoalHeading,
-                                                 const double dActualHeading,
-                                                 const diffdrive::DifferentialControlMethod eKinematicsMethod,
-                                                 const bool bDriveBackwards,
-                                                 const bool bPreventPointTurns,
-                                                 const bool bSquareControlInput,
-                                                 const bool bCurvatureDriveAllowTurningWhileStopped)
+swervedrive::DriveTwist DriveBoard::CalculateMove(const double dGoalSpeed,
+                                                  const double dGoalHeading,
+                                                  const double dActualHeading,
+                                                  const bool bDriveBackwards,
+                                                  const bool bPreventPointTurns,
+                                                  const bool bSquareControlInput)
 {
-    // Create instance variables.
-    diffdrive::DrivePowers stOutputPowers;
-
-    // Invert the speed if we are driving backwards
+    // Invert the speed if we are driving backwards.
     double dSpeed         = bDriveBackwards ? -dGoalSpeed : dGoalSpeed;
     double dTargetHeading = dGoalHeading;
 
@@ -112,69 +105,67 @@ diffdrive::DrivePowers DriveBoard::CalculateMove(const double dGoalSpeed,
     // Get control output from PID controller using our target heading.
     double dTurnOutput = m_pPID->Calculate(dActualHeading, dTargetHeading);
 
-    // Calculate drive powers from inverse kinematics of goal speed and turning adjustment.
-    switch (eKinematicsMethod)
+    // Check if the rover is allowed to pivot in place.
+    if (!bPreventPointTurns)
     {
-        case diffdrive::DifferentialControlMethod::eArcadeDrive:
-        {
-            // Check if the rover is allowed to pivot in place.
-            if (!bPreventPointTurns)
-            {
-                // Based on our turn output, inverse-proportionally scale down our goal speed along a squared curve profile.
-                // Because we square dTurnOutput, this correctly scales down negative speeds when driving backwards as well.
-                dSpeed *= 1.0 - std::pow(dTurnOutput, 2);
-            }
-            // Calculate drive power with inverse kinematics.
-            stOutputPowers = diffdrive::CalculateArcadeDrive(dSpeed, dTurnOutput, bSquareControlInput);
-            break;
-        }
-        case diffdrive::DifferentialControlMethod::eCurvatureDrive:
-        {
-            // Check if the rover is allowed to pivot in place.
-            if (!bPreventPointTurns)
-            {
-                // Based on our turn output, inverse-proportionally scale down our goal speed along a squared curve profile.
-                dSpeed *= 1.0 - std::pow(dTurnOutput, 2);
-            }
-            // Calculate drive power with inverse kinematics.
-            stOutputPowers = diffdrive::CalculateCurvatureDrive(dSpeed, dTurnOutput, bCurvatureDriveAllowTurningWhileStopped, bSquareControlInput);
-            break;
-        }
-        default:
-        {
-            // Submit logger message.
-            LOG_ERROR(logging::g_qSharedLogger, "eTankDrive is not supported for the CalculateMotorPowerFromHeading() method!");
-            break;
-        }
+        // Based on our turn output, inverse-proportionally scale down our goal speed along a squared curve profile.
+        dSpeed *= 1.0 - std::pow(dTurnOutput, 2);
     }
 
-    // Return result powers.
-    return stOutputPowers;
+    // Construct twist with zero strafe (vx), forward/backward speed (vy), and PID turn rate (vr).
+    return swervedrive::DesaturateTwist({0.0, dSpeed, dTurnOutput}, bSquareControlInput);
 }
 
 /******************************************************************************
- * @brief Sets the left and right drive powers of the drive board.
+ * @brief This method determines a rover-centric holonomic twist command from a
+ * world-frame (East, North) velocity vector and a desired heading.
  *
- * @param stDrivePowers - A struct containing info about the desired drive powers.
- * Drive powers are always in between -1.0 and 1.0 no matter what constants
- * or RoveComm say. the -1.0 to 1.0 range is automatically mapped to the
- * correct DriveBoard range in this method.
+ * @param dWorldEast - Desired world velocity in the East (+X UTM) direction (-1 to 1).
+ * @param dWorldNorth - Desired world velocity in the North (+Y UTM) direction (-1 to 1).
+ * @param dGoalHeading - The angle the rover body should face. (0 - 360) 0 is North.
+ * @param dActualHeading - The real angle that the Rover is currently facing.
+ * @param bSquareControlInput - If true, the control input will be squared before being applied.
+ * @return swervedrive::DriveTwist - A struct containing (vx, vy, vr).
  *
- * @author clayjay3 (claytonraycowen@gmail.com)
- * @date 2023-09-21
+ * @author ajbuter (aiden.buter@gmail.com)
+ * @date 2026-12-09
  ******************************************************************************/
-void DriveBoard::SendDrive(const diffdrive::DrivePowers& stDrivePowers, const bool bEnableVariableDriveEffort)
+swervedrive::DriveTwist DriveBoard::CalculateHolonomicMove(const double dWorldEast,
+                                                           const double dWorldNorth,
+                                                           const double dGoalHeading,
+                                                           const double dActualHeading,
+                                                           const bool bSquareControlInput)
+{
+    // Rotate world-frame (East, North) velocity into rover-centric (vx, vy).
+    double dVx = 0.0;
+    double dVy = 0.0;
+    swervedrive::WorldToRoverFrame(dWorldEast, dWorldNorth, dActualHeading, dVx, dVy);
+
+    // Get control output from PID controller using our target heading.
+    double dTurnOutput = m_pPID->Calculate(dActualHeading, dGoalHeading);
+
+    // Return desaturated rover-centric twist.
+    return swervedrive::DesaturateTwist({dVx, dVy, dTurnOutput}, bSquareControlInput);
+}
+
+/******************************************************************************
+ * @brief Sends a rover-centric planar twist (vx, vy, vr) to the drive board.
+ *
+ * @param stDriveTwist - A struct containing info about the desired twist.
+ * Values are always in between -1.0 and 1.0 no matter what constants
+ * or RoveComm say. The -1.0 to 1.0 range is automatically mapped to the
+ * correct DriveBoard range in this method.
+ * @param bEnableVariableDriveEffort - Whether to scale linear speed based on terrain slope.
+ *
+ * @author ajbuter (aiden.buter@gmail.com)
+ * @date 2026-12-09
+ ******************************************************************************/
+void DriveBoard::SendDrive(const swervedrive::DriveTwist& stDriveTwist, const bool bEnableVariableDriveEffort)
 {
     // Limit input values (-1.0 to 1.0).
-    double dLeftInput  = std::clamp(stDrivePowers.dLeftDrivePower, -1.0, 1.0);
-    double dRightInput = std::clamp(stDrivePowers.dRightDrivePower, -1.0, 1.0);
-
-    // -------------------------------------------------------------------------
-    // Decouple Linear and Angular components to fix low-speed turning.
-    // -------------------------------------------------------------------------
-    // Separate Linear (Forward/Back) and Angular (Turn) power.
-    double dLinearPower  = (dLeftInput + dRightInput) / 2.0;
-    double dAngularPower = (dLeftInput - dRightInput) / 2.0;
+    double dVxInput = std::clamp(stDriveTwist.dVx, -1.0, 1.0);
+    double dVyInput = std::clamp(stDriveTwist.dVy, -1.0, 1.0);
+    double dVrInput = std::clamp(stDriveTwist.dVr, -1.0, 1.0);
 
     // Fetch the base operator-set speed multiplier safely.
     float fCombinedMultiplier = 1.0f;
@@ -190,81 +181,81 @@ void DriveBoard::SendDrive(const diffdrive::DrivePowers& stDrivePowers, const bo
         fCombinedMultiplier *= fTerrainDampening;
     }
 
-    // Apply the Combined Speed Multiplier ONLY to the Linear component.
+    // Apply the Combined Speed Multiplier ONLY to the Linear components (vx, vy).
     // This slows down the travel speed based on operator limits AND terrain safety,
-    // but keeps full turning torque available.
-    dLinearPower *= fCombinedMultiplier;
+    // while keeping full turning torque (vr) available.
+    dVxInput *= fCombinedMultiplier;
+    dVyInput *= fCombinedMultiplier;
 
-    // Reconstruct Left and Right powers.
-    double dLeftSpeed  = dLinearPower + dAngularPower;
-    double dRightSpeed = dLinearPower - dAngularPower;
+    // Desaturate and clamp to max and min effort defined in constants (Slope Safety).
+    swervedrive::DriveTwist stSafeTwist = swervedrive::DesaturateTwist({dVxInput, dVyInput, dVrInput});
+    m_stDriveTwist.dVx                  = std::clamp(float(stSafeTwist.dVx), constants::DRIVE_MIN_POWER, constants::DRIVE_MAX_POWER);
+    m_stDriveTwist.dVy                  = std::clamp(float(stSafeTwist.dVy), constants::DRIVE_MIN_POWER, constants::DRIVE_MAX_POWER);
+    m_stDriveTwist.dVr                  = std::clamp(float(stSafeTwist.dVr), constants::DRIVE_MIN_POWER, constants::DRIVE_MAX_POWER);
 
-    // Desaturate the output to preserve the turning ratio if it exceeds the max.
-    // If we commanded (1.0, 0.5) and scaled linear by 0.1, we might get (0.1, 0.05).
-    // But if turning adds significant power, we might exceed 1.0.
-    double dMaxMagnitude = std::max(std::abs(dLeftSpeed), std::abs(dRightSpeed));
-    if (dMaxMagnitude > 1.0)
-    {
-        dLeftSpeed /= dMaxMagnitude;
-        dRightSpeed /= dMaxMagnitude;
-    }
-
-    // -------------------------------------------------------------------------
-    // If the min and max drive effort have been set to 0, then just send zero powers.
-    // Limit the power to max and min effort defined in constants (Slope Safety).
-    m_stDrivePowers.dLeftDrivePower  = std::clamp(float(dLeftSpeed), constants::DRIVE_MIN_POWER, constants::DRIVE_MAX_POWER);
-    m_stDrivePowers.dRightDrivePower = std::clamp(float(dRightSpeed), constants::DRIVE_MIN_POWER, constants::DRIVE_MAX_POWER);
-
-    // Construct a RoveComm packet with the drive data.
-    rovecomm::RoveCommPacket<float> stPacket;
-    stPacket.unDataId    = manifest::Core::COMMANDS.find("DRIVELEFTRIGHT")->second.DATA_ID;
-    stPacket.unDataCount = manifest::Core::COMMANDS.find("DRIVELEFTRIGHT")->second.DATA_COUNT;
-    stPacket.eDataType   = manifest::Core::COMMANDS.find("DRIVELEFTRIGHT")->second.DATA_TYPE;
-    stPacket.vData.emplace_back(m_stDrivePowers.dLeftDrivePower);
-    stPacket.vData.emplace_back(m_stDrivePowers.dRightDrivePower);
-
-    // Send drive command over RoveComm to drive board.
+    // Send drive command over RoveComm to drive board if DRIVETWIST is defined in the manifest.
     if (network::g_pRoveCommUDPNode)
     {
-        // Check if we should send packets to the SIM or board.
-        const char* cIPAddress = constants::MODE_SIM ? constants::SIM_IP_ADDRESS.c_str() : manifest::Core::IP_ADDRESS.IP_STR.c_str();
-        // Send packet.
-        network::g_pRoveCommUDPNode->SendUDPPacket(stPacket, cIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);
+        auto itTwistCmd = manifest::Core::COMMANDS.find("DRIVETWIST");
+        if (itTwistCmd != manifest::Core::COMMANDS.end())
+        {
+            // Construct a RoveComm packet with the planar twist data.
+            rovecomm::RoveCommPacket<float> stPacket;
+            stPacket.unDataId    = itTwistCmd->second.DATA_ID;
+            stPacket.unDataCount = itTwistCmd->second.DATA_COUNT;
+            stPacket.eDataType   = itTwistCmd->second.DATA_TYPE;
+            stPacket.vData.emplace_back(static_cast<float>(m_stDriveTwist.dVx));
+            stPacket.vData.emplace_back(static_cast<float>(m_stDriveTwist.dVy));
+            stPacket.vData.emplace_back(static_cast<float>(m_stDriveTwist.dVr));
+
+            // Check if we should send packets to the SIM or board.
+            const char* cIPAddress = constants::MODE_SIM ? constants::SIM_IP_ADDRESS.c_str() : manifest::Core::IP_ADDRESS.IP_STR.c_str();
+            // Send packet.
+            network::g_pRoveCommUDPNode->SendUDPPacket(stPacket, cIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);
+        }
+        else
+        {
+            LOG_WARNING(logging::g_qSharedLogger, "DRIVETWIST command not found in RoveCommManifest.h; skipping UDP send.");
+        }
     }
 
     // Submit logger message.
-    LOG_DEBUG(logging::g_qSharedLogger, "Driving at: ({}, {})", m_stDrivePowers.dLeftDrivePower, m_stDrivePowers.dRightDrivePower);
+    LOG_DEBUG(logging::g_qSharedLogger, "Driving twist: (vx: {}, vy: {}, vr: {})", m_stDriveTwist.dVx, m_stDriveTwist.dVy, m_stDriveTwist.dVr);
 }
 
 /******************************************************************************
  * @brief Stop the drivetrain of the Rover.
  *
  *
- * @author Eli Byrd (edbgkk@mst.edu)
- * @date 2023-06-18
+ * @author ajbuter (aiden.buter@gmail.com)
+ * @date 2026-12-10
  ******************************************************************************/
 void DriveBoard::SendStop()
 {
-    // Update member variables with new target speeds.
-    m_stDrivePowers.dLeftDrivePower  = 0.0;
-    m_stDrivePowers.dRightDrivePower = 0.0;
+    // Update member variables with zero target twist.
+    m_stDriveTwist.dVx = 0.0;
+    m_stDriveTwist.dVy = 0.0;
+    m_stDriveTwist.dVr = 0.0;
 
-    // Construct a RoveComm packet with the drive data.
-    rovecomm::RoveCommPacket<float> stPacket;
-    stPacket.unDataId    = manifest::Core::COMMANDS.find("DRIVELEFTRIGHT")->second.DATA_ID;
-    stPacket.unDataCount = manifest::Core::COMMANDS.find("DRIVELEFTRIGHT")->second.DATA_COUNT;
-    stPacket.eDataType   = manifest::Core::COMMANDS.find("DRIVELEFTRIGHT")->second.DATA_TYPE;
-    stPacket.vData.emplace_back(m_stDrivePowers.dLeftDrivePower);
-    stPacket.vData.emplace_back(m_stDrivePowers.dRightDrivePower);
-    // Check if we should send packets to the SIM or board.
-    const char* cIPAddress = constants::MODE_SIM ? constants::SIM_IP_ADDRESS.c_str() : manifest::Core::IP_ADDRESS.IP_STR.c_str();
-    // Send drive command over RoveComm to drive board.
+    // Send stop command over RoveComm to drive board.
     if (network::g_pRoveCommUDPNode)
     {
+        auto itTwistCmd = manifest::Core::COMMANDS.find("DRIVETWIST");
+        // Construct a RoveComm packet with the drive data.
+        rovecomm::RoveCommPacket<float> stPacket;
+        stPacket.unDataId    = itTwistCmd->second.DATA_ID;
+        stPacket.unDataCount = itTwistCmd->second.DATA_COUNT;
+        stPacket.eDataType   = itTwistCmd->second.DATA_TYPE;
+        stPacket.vData.emplace_back(static_cast<float>(m_stDriveTwist.dVx));
+        stPacket.vData.emplace_back(static_cast<float>(m_stDriveTwist.dVy));
+        stPacket.vData.emplace_back(static_cast<float>(m_stDriveTwist.dVr));
+
+        // Check if we should send packets to the SIM or board.
+        const char* cIPAddress = constants::MODE_SIM ? constants::SIM_IP_ADDRESS.c_str() : manifest::Core::IP_ADDRESS.IP_STR.c_str();
         network::g_pRoveCommUDPNode->SendUDPPacket(stPacket, cIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);
     }
     // Submit logger message.
-    LOG_DEBUG(logging::g_qSharedLogger, "Sent stop powers to drivetrain.");
+    LOG_DEBUG(logging::g_qSharedLogger, "Sent stop twist to drivetrain.");
 }
 
 /******************************************************************************
@@ -336,17 +327,17 @@ void DriveBoard::SetMaxDriveEffort(const float fMaxDriveEffortMultiplier)
 }
 
 /******************************************************************************
- * @brief Accessor for the current drive powers of the robot.
+ * @brief Accessor for the current drive twist of the robot.
  *
- * @return diffdrive::DrivePowers - A struct containing the left and right drive power of the drivetrain.
+ * @return swervedrive::DriveTwist - A struct containing the (vx, vy, vr) twist of the drivetrain.
  *
- * @author clayjay3 (claytonraycowen@gmail.com)
- * @date 2023-10-20
+ * @author ajbuter (aiden.buter@gmail.com)
+ * @date 2026-12-10
  ******************************************************************************/
-diffdrive::DrivePowers DriveBoard::GetDrivePowers() const
+swervedrive::DriveTwist DriveBoard::GetDriveTwist() const
 {
-    // Return the current drive powers.
-    return m_stDrivePowers;
+    // Return the current drive twist.
+    return m_stDriveTwist;
 }
 
 /******************************************************************************
