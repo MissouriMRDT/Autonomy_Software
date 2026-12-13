@@ -11,7 +11,7 @@
 #include "SearchPatternState.h"
 #include "../AutonomyGlobals.h"
 #include "../algorithms/SearchPattern.hpp"
-#include "../algorithms/kinematics/DifferentialDrive.hpp"
+#include "../algorithms/kinematics/SwerveDrive.hpp"
 #include "../interfaces/State.hpp"
 #include "../util/states/ObjectDetectionChecker.hpp"
 #include "../util/states/TagDetectionChecker.hpp"
@@ -327,12 +327,9 @@ namespace statemachine
         // Use pure pursuit to calculate drive move/powers.
         controllers::PurePursuitController::DriveVector stDriveVector = m_pPursuitController->Calculate(stCurrentRoverPose, constants::SEARCH_MOTOR_POWER);
         // Calculate move from goal heading and desired speed.
-        diffdrive::DrivePowers stDriveSpeeds = globals::g_pDriveBoard->CalculateMove(stDriveVector.dVelocity,
-                                                                                     stDriveVector.dThetaHeading,
-                                                                                     stCurrentRoverPose.GetCompassHeading(),
-                                                                                     diffdrive::DifferentialControlMethod::eArcadeDrive);
-        // Send drive powers over RoveComm.
-        globals::g_pDriveBoard->SendDrive(stDriveSpeeds);
+        swervedrive::DriveTwist stDriveTwist =
+            globals::g_pDriveBoard->CalculateMove(stDriveVector.dVelocity, stDriveVector.dThetaHeading, stCurrentRoverPost.GetCompassHeading());
+        globals::g_pDriveBoard->SendDrive(stDriveTwist);
 
         return;
     }
