@@ -207,15 +207,13 @@ namespace statemachine
         }
 
         // 5. Execute drive command based on the best available information and run stuck detection.
-        diffdrive::DrivePowers stDrivePowers = globals::g_pDriveBoard->CalculateMove(constants::APPROACH_OBJECT_MOTOR_POWER,
+        swervedrive::DriveTwist stDriveTwist = globals::g_pDriveBoard->CalculateMove(constants::APPROACH_OBJECT_MOTOR_POWER,
                                                                                      m_dHeadingSetPoint,
                                                                                      stCurrentRoverPose.GetCompassHeading(),
-                                                                                     diffdrive::DifferentialControlMethod::eArcadeDrive,
-                                                                                     m_bDriveBackwards,    // Reverse control flag.
-                                                                                     false,
+                                                                                     m_bDriveBackwards,
                                                                                      false,
                                                                                      false);
-        globals::g_pDriveBoard->SendDrive(stDrivePowers);
+        globals::g_pDriveBoard->SendDrive(stDriveTwist);
 
         // Check if the rover is stuck.
         if (constants::APPROACH_OBJECT_ENABLE_STUCK_DETECT &&
