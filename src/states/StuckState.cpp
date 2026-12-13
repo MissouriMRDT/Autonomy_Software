@@ -11,7 +11,7 @@
 #include "StuckState.h"
 #include "../AutonomyConstants.h"
 #include "../AutonomyGlobals.h"
-#include "../algorithms/kinematics/DifferentialDrive.hpp"
+#include "../algorithms/kinematics/SwerveDrive.hpp"
 
 /******************************************************************************
  * @brief Namespace containing all state machine related classes.
@@ -158,12 +158,9 @@ namespace statemachine
                         double dRealignmentDegrees = numops::AngularDifference<double>(stCurrentRoverPose.GetCompassHeading(), dGoalHeading);
 
                         // Align drivetrain to a certain heading with 0 forward/reverse power.
-                        diffdrive::DrivePowers stTurnPowers = globals::g_pDriveBoard->CalculateMove(0.0,
-                                                                                                    dGoalHeading,
-                                                                                                    stCurrentRoverPose.GetCompassHeading(),
-                                                                                                    diffdrive::DifferentialControlMethod::eArcadeDrive);
+                        swervedrive::DriveTwist stTurnTwist = globals::g_pDriveBoard->CalculateMove(0.0, dGoalHeading, stCurrentRoverPose.GetCompassHeading());
                         // Send drive powers.
-                        globals::g_pDriveBoard->SendDrive(stTurnPowers);
+                        globals::g_pDriveBoard->SendDrive(stTurnTwist);
 
                         // Check if we have successfully realigned.
                         if (dRealignmentDegrees <= constants::STUCK_ALIGN_TOLERANCE)
@@ -221,12 +218,9 @@ namespace statemachine
                         double dRealignmentDegrees = numops::AngularDifference<double>(stCurrentRoverPose.GetCompassHeading(), dGoalHeading);
 
                         // Align drivetrain to a certain heading with 0 forward/reverse power.
-                        diffdrive::DrivePowers stTurnPowers = globals::g_pDriveBoard->CalculateMove(0.0,
-                                                                                                    dGoalHeading,
-                                                                                                    stCurrentRoverPose.GetCompassHeading(),
-                                                                                                    diffdrive::DifferentialControlMethod::eArcadeDrive);
+                        swervedrive::DriveTwist stTurnTwist = globals::g_pDriveBoard->CalculateMove(0.0, dGoalHeading, stCurrentRoverPose.GetCompassHeading());
                         // Send drive powers.
-                        globals::g_pDriveBoard->SendDrive(stTurnPowers);
+                        globals::g_pDriveBoard->SendDrive(stTurnTwist);
 
                         // Check if we have successfully realigned.
                         if (dRealignmentDegrees <= constants::STUCK_ALIGN_TOLERANCE)
