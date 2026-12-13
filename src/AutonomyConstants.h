@@ -89,6 +89,16 @@ namespace constants
     extern const double DRIVE_PID_INTEGRAL;
     extern const double DRIVE_PID_DERIVATIVE;
     extern const double DRIVE_PID_FEEDFORWARD;
+    extern const double VELOCITY_PID_PROPORTIONAL;
+    extern const double VELOCITY_PID_INTEGRAL;
+    extern const double VELOCITY_PID_DERIVATIVE;
+    extern const double VELOCITY_PID_FEEDFORWARD;
+    extern const double VELOCITY_PID_MAX_ERROR;
+    extern const double VELOCITY_PID_MAX_INTEGRAL_TERM;
+    extern const double VELOCITY_PID_MAX_RAMP_RATE;
+    extern const double VELOCITY_PID_OUTPUT_FILTER;
+    extern const double VELOCITY_PID_TOLERANCE;
+    extern const double VELOCITY_PID_OUTPUT_REVERSED;
     extern const double DRIVE_PID_MAX_ERROR;
     extern const double DRIVE_PID_MAX_INTEGRAL_TERM;
     extern const double DRIVE_PID_MAX_RAMP_RATE;
@@ -413,6 +423,7 @@ namespace constants
     extern const double SEARCH_STUCK_CHECK_VEL_THRESH;
     // Navigating State.
     extern const double NAVIGATING_MOTOR_POWER;
+    extern const double NAVIGATING_TARGET_VELOCITY;
     extern const double NAVIGATING_REACHED_GOAL_RADIUS;
     extern const bool NAVIGATING_VERIFY_POSITION;
     extern const double NAVIGATING_VERIFY_SAMPLE_TIME;
