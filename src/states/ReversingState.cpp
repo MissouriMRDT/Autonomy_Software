@@ -145,20 +145,15 @@ namespace statemachine
         // Check if we should try to maintain heading while reversing.
         if (constants::REVERSE_MAINTAIN_HEADING)
         {
-            // Reverse straight backwards.
-            diffdrive::DrivePowers stReverse = globals::g_pDriveBoard->CalculateMove(-std::fabs(constants::REVERSE_MOTOR_POWER),
-                                                                                     m_stStartRoverPose.GetCompassHeading(),
-                                                                                     stCurrentRoverPose.GetCompassHeading(),
-                                                                                     diffdrive::DifferentialControlMethod::eArcadeDrive);
-            // Send drive powers.
+            swervedrive::DriveTwist stReverse = globals::g_pDriveBoard->CalculateMove(-std::fabs(constants::REVERSE_MOTOR_POWER),
+                                                                                      m_stStartRoverPose.GetCompassHeading(),
+                                                                                      stCurrentRoverPose.GetCompassHeading());
             globals::g_pDriveBoard->SendDrive(stReverse);
         }
         else
         {
-            // Just set reverse drive powers manually.
-            diffdrive::DrivePowers stMotorPowers{-std::fabs(constants::REVERSE_MOTOR_POWER), -std::fabs(constants::REVERSE_MOTOR_POWER)};
-            // Send drive powers.
-            globals::g_pDriveBoard->SendDrive(stMotorPowers);
+            swervedrive::DriveTwist stReverseTwist{0.0, -std::fabs(constants::REVERSE_MOTOR_POWER), 0.0};
+            globals::g_pDriveBoard->SendDrive(stReverseTwist);
         }
     }
 
