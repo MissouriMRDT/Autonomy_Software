@@ -327,15 +327,14 @@ namespace statemachine
         }
 
         // 4. Execute Move Commands.
-        diffdrive::DrivePowers stDrivePowers = globals::g_pDriveBoard->CalculateMove(constants::APPROACH_MARKER_MOTOR_POWER,
+        swervedrive::DriveTwist stDriveTwist = globals::g_pDriveBoard->CalculateMove(constants::APPROACH_MARKER_MOTOR_POWER,
                                                                                      m_dHeadingSetPoint,
-                                                                                     stCurrentRoverPose.GetCompassHeading(),
-                                                                                     diffdrive::DifferentialControlMethod::eArcadeDrive,
-                                                                                     m_bDriveBackwards,    // Reverse control flag.
-                                                                                     false,
+                                                                                     stCurrentRoverPost.GetCompassHeading(),
+                                                                                     m_bDriveBackwards,
                                                                                      false,
                                                                                      false);
-        globals::g_pDriveBoard->SendDrive(stDrivePowers);
+
+        globals::g_pDriveBoard->SendDrive(stDriveTwist);
 
         // 5. Output periodic logging (1Hz).
         if (std::chrono::duration_cast<std::chrono::seconds>(tmCurrentTime - m_tmLastLogTime).count() >= 1)
