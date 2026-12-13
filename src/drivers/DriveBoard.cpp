@@ -31,9 +31,9 @@
 DriveBoard::DriveBoard()
 {
     // Initialize member variables.
-    m_stDrivePowers.dLeftDrivePower  = 0.0;
-    m_stDrivePowers.dRightDrivePower = 0.0;
-    m_fDriveEffortMultiplier         = 1.0f;
+    m_stDriveTwist.dVx = 0.0;
+    m_stDriveTwist.dVy = 0.0;
+    m_stDriveTwist.dVr = 0.0;
 
     // Configure PID controller for heading hold function.
     m_pPID = std::make_unique<controllers::PIDController>(constants::DRIVE_PID_PROPORTIONAL,
