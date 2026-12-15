@@ -67,6 +67,9 @@ Welcome to the Autonomy Binder! This is the centralized engineering reference an
 ### Contributing & Docs Integration
 - [Contributing & Docs Integration Guide](16_Contributing_and_Docs_Guide/Contributing_and_Docs_Integration.md)
 
+### CI/CD & Infrastructure
+- [GitHub Actions Self-Hosted Runners](17_CI_CD_and_Infrastructure/GitHub_Actions_Runners.md)
+
 ---
 
 ## External Resources & Team Portals
