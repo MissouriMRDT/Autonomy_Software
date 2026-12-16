@@ -22,7 +22,8 @@ MRDT Software employs a **Dual-Docset Architecture** to serve different engineer
 
 To ensure that heavy build artifacts (compiled PDFs, LaTeX packages, pandoc build scripts, and Jekyll web templates) do not bloat the core C++ codebase, documentation is maintained on an isolated branch:
 
-* **Production Code**: `development` branch (contains autonomy algorithms, drivers, state machines, and unit tests).
+* **Production Code**: `production` branch (default branch; rover-tested, stable autonomy algorithms, drivers, state machines, and unit tests).
+* **Staging / Integration Code**: `development` branch (integration branch where feature PRs merge before promotion to `production`).
 * **Documentation**: `docs/autonomy-binder` branch (contains `docs/autonomy_binder/` markdown files, `Gemfile`, `_config.yml`, and Pandoc compilation scripts).
 
 #### Workflow for Documentation Updates:
@@ -30,9 +31,9 @@ To ensure that heavy build artifacts (compiled PDFs, LaTeX packages, pandoc buil
    ```bash
    git checkout docs/autonomy-binder
    ```
-2. When new features or major refactors land in `development`, sync the branch:
+2. When new features or major refactors land in `production`, sync the branch:
    ```bash
-   git merge development
+   git merge production
    ```
 3. Make your documentation additions or edits inside `docs/autonomy_binder/`.
 4. Commit your changes and open a pull request targeting `docs/autonomy-binder`.

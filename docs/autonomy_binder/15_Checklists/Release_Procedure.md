@@ -30,7 +30,7 @@ Before creating a release, ensure you have:
      ```
    - Must show logged in with `repo` scope.
 2. **Git Client**:
-   - Clean working copy on the default branch (`development`).
+   - Clean working copy on the default branch (`production`).
 3. **Python 3 & `jq`**:
    - Used for parsing PR JSON metadata and generating the Full Development Log.
 
@@ -39,22 +39,22 @@ Before creating a release, ensure you have:
 ## 3. Step-by-Step Release Workflow
 
 ### Step 1: Branch Verification & Sync
-All releases are cut from the default `development` branch. Do not cut releases from unmerged feature branches.
+All releases are cut from the default `production` branch after changes have been promoted from `development` and tested on the rover. Do not cut releases from `development` or unmerged feature branches.
 
 ```bash
-# 1. Switch to development branch
-git checkout development
+# 1. Switch to production branch
+git checkout production
 
 # 2. Fetch and pull latest remote changes
 git fetch origin
-git pull origin development
+git pull origin production
 
 # 3. Verify working directory is clean
 git status
 ```
 
 Confirm the output reports:
-`Your branch is up to date with 'origin/development'` and `nothing to commit, working tree clean`.
+`Your branch is up to date with 'origin/production'` and `nothing to commit, working tree clean`.
 
 ---
 
@@ -76,7 +76,7 @@ Example output:
 ---
 
 ### Step 3: Extract Merged Pull Requests
-Use the GitHub CLI to pull structured JSON data for all merged pull requests since the last release tag:
+Use the GitHub CLI to pull structured JSON data for feature pull requests merged into `development` (and promoted to `production`) since the last release tag:
 
 ```bash
 gh pr list --state merged --base development --limit 100 --json number,title,author,mergedAt,url,labels,body
@@ -88,7 +88,7 @@ You can use the GitHub Releases API to automatically preview the changelog and d
 gh api repos/MissouriMRDT/Autonomy_Software/releases/generate-notes \
   -f tag_name=<NEW_TAG> \
   -f previous_tag_name=<PREV_TAG> \
-  -f target_commitish=development
+  -f target_commitish=production
 ```
 
 Example:
@@ -96,7 +96,7 @@ Example:
 gh api repos/MissouriMRDT/Autonomy_Software/releases/generate-notes \
   -f tag_name=v26.0.0 \
   -f previous_tag_name=v25.1.0 \
-  -f target_commitish=development
+  -f target_commitish=production
 ```
 
 ---
@@ -228,7 +228,7 @@ Run the `gh release create` command:
 gh release create <NEW_TAG> \
   --title "Autonomy Software <NEW_TAG> - <TITLE>" \
   --notes-file RELEASE_NOTES.md \
-  --target development \
+  --target production \
   --draft
 ```
 
@@ -237,7 +237,7 @@ Example:
 gh release create v26.0.0 \
   --title "URC 2026 - Competition Release" \
   --notes-file RELEASE_NOTES.md \
-  --target development \
+  --target production \
   --draft
 ```
 
@@ -253,7 +253,7 @@ The command will output the draft URL:
    - All PR links navigate to the correct PRs.
    - Code blocks and backticks render cleanly.
    - There are zero stray characters or emojis.
-   - The target branch is set to `development`.
+   - The target branch is set to `production`.
 
 2. **Publish the Release**:
    - **Option A (Web UI)**: Click the **Publish release** button on the GitHub release edit page.
@@ -276,7 +276,7 @@ The command will output the draft URL:
 | :--- | :--- | :--- |
 | **Direct shell script backtick evaluation** | Backticks in release notes get interpreted by bash as command substitutions (e.g., `` `UnicycleModel` `` tries to run command `UnicycleModel`). | When using bash scripts or python to generate markdown files, use quoted heredocs (`cat <<'EOF'`) or read directly from files. |
 | **Omitting submodule updates** | Submodules like `data/LiDAR` or `submodules/RoveComm_CPP` may be on different commits than what the release expects. | Document submodule init commands (`git submodule update --init --recursive`) under Breaking Changes. |
-| **Cutting from feature branches** | Release tags will not point to master/development HEAD, causing merge conflicts or dangling commits. | Always ensure `git status` confirms you are on `development` up to date with `origin/development`. |
+| **Cutting from feature branches** | Release tags will not point to `production` HEAD, causing merge conflicts or dangling commits. | Always ensure `git status` confirms you are on `production` up to date with `origin/production`. |
 | **Publishing before review** | Missing PRs or formatting bugs cannot be cleanly retracted once tags are pushed to remote clones. | Always use `--draft` flag on `gh release create` and preview before publishing. |
 | **Emojis in release notes** | Clutters terminal release feeds and breaks automated changelog parsers. | Keep release text strictly alphanumeric and standard markdown typography. |
 
