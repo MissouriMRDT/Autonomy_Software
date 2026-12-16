@@ -115,3 +115,25 @@ network::g_pRoveCommUDPNode->AddUDPCallback<double>(
 ```
 
 Because `RoveCommUDP` runs on its own background thread, incoming socket packets are unpacked, matched to their `DATA_ID`, and dispatched to their registered callbacks automatically without polling.
+
+---
+
+## 6. Updating the `external/rovecomm` Submodule
+
+`Autonomy_Software` builds `external/rovecomm` directly via `add_subdirectory(external/rovecomm)` in `CMakeLists.txt` and compiles the pre-generated `RoveCommManifest.h` committed in `RoveComm_CPP`. Neither CMake nor Autonomy CI runs `parser.py` at build time.
+
+To pull a newer `RoveComm_CPP` commit into `Autonomy_Software`:
+
+```bash
+git submodule update --remote -- external/rovecomm
+git -C external/rovecomm status -sb
+```
+
+1. **Check for breaking API changes**: Compare the old and new `external/rovecomm` commits before building. For example, commits after `bca1c25` on `RoveComm_CPP:development` removed `unDataCount`/`eDataType` from `RoveCommPacket` and renamed `SendUDPPacket`/`AddUDPCallback` to `WriteTo`/`Write`/`On`/`Clear`, which requires updating callers in `Autonomy_Software`.
+2. **Build and test**: Rebuild `Autonomy_Software` (with `-DBUILD_TESTS_MODE=ON` in the dev container or CI) to verify all packet IDs and types compile and pass tests.
+3. **Commit the submodule pointer**:
+
+   ```bash
+   git add external/rovecomm
+   git commit -m "Update external/rovecomm submodule"
+   ```
