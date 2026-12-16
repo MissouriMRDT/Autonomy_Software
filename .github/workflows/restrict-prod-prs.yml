@@ -1,6 +1,6 @@
 name: Restrict PRs to production
 on:
-  pull_request:
+  pull_request_target:
     branches:
       - production
 
