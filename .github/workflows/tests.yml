@@ -2,9 +2,9 @@ name: Unit and Integration Tests
 
 on:
   pull_request:
-    branches: ["development"]
+    branches: ["development", "production"]
   push:
-    branches: ["development"]
+    branches: ["development", "production"]
   workflow_dispatch:
 
 jobs:

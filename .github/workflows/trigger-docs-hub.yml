@@ -2,7 +2,7 @@ name: Trigger RoveSoDocs Hub Build
 
 on:
   push:
-    branches: ["development"]
+    branches: ["production"]
     paths-ignore:
       - ".gitignore"
 
