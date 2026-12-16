@@ -26,7 +26,7 @@ set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++20")
 
 ## Project Name and Version
-project(Autonomy_Software VERSION 24.05.00 LANGUAGES C CXX CUDA)
+project(Autonomy_Software VERSION 26.00.00 LANGUAGES C CXX CUDA)
 
 ## CMake Policies
 set(CMAKE_SUPPRESS_DEVELOPER_WARNINGS 1 CACHE INTERNAL "Suppress developer warnings")
