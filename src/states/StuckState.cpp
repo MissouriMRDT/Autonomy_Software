@@ -163,7 +163,7 @@ namespace statemachine
                         globals::g_pDriveBoard->SendDrive(stTurnTwist);
 
                         // Check if we have successfully realigned.
-                        if (dRealignmentDegrees <= constants::STUCK_ALIGN_TOLERANCE)
+                        if (std::abs(dRealignmentDegrees) <= constants::STUCK_ALIGN_TOLERANCE)
                         {
                             // Submit logger message.
                             LOG_INFO(logging::g_qSharedLogger, "StuckState: Realignment complete! Reversing...");
@@ -180,7 +180,7 @@ namespace statemachine
                             // Submit logger message.
                             LOG_NOTICE(logging::g_qSharedLogger,
                                        "StuckState: Rotated/Realigned {} degrees in {} seconds before timeout was reached. Rover is still stuck...",
-                                       constants::STUCK_ALIGN_DEGREES - dRealignmentDegrees,
+                                       constants::STUCK_ALIGN_DEGREES - std::abs(dRealignmentDegrees),
                                        dTimeElapsed);
                             // Update stuck type enum for if we are still stuck after reversing.
                             m_eAttemptType = AttemptType::eReverseRight;
@@ -223,7 +223,7 @@ namespace statemachine
                         globals::g_pDriveBoard->SendDrive(stTurnTwist);
 
                         // Check if we have successfully realigned.
-                        if (dRealignmentDegrees <= constants::STUCK_ALIGN_TOLERANCE)
+                        if (std::abs(dRealignmentDegrees) <= constants::STUCK_ALIGN_TOLERANCE)
                         {
                             // Submit logger message.
                             LOG_INFO(logging::g_qSharedLogger, "StuckState: Realignment complete! Reversing...");
@@ -240,7 +240,7 @@ namespace statemachine
                             // Submit logger message.
                             LOG_NOTICE(logging::g_qSharedLogger,
                                        "StuckState: Rotated/Realigned {} degrees in {} seconds before timeout was reached. Rover is still stuck...",
-                                       constants::STUCK_ALIGN_DEGREES - dRealignmentDegrees,
+                                       constants::STUCK_ALIGN_DEGREES - std::abs(dRealignmentDegrees),
                                        dTimeElapsed);
                             // Update stuck type enum for if we are still stuck after reversing.
                             m_eAttemptType = AttemptType::eGiveUp;

@@ -98,7 +98,7 @@ namespace constants
     extern const double VELOCITY_PID_MAX_RAMP_RATE;
     extern const double VELOCITY_PID_OUTPUT_FILTER;
     extern const double VELOCITY_PID_TOLERANCE;
-    extern const double VELOCITY_PID_OUTPUT_REVERSED;
+    extern const bool VELOCITY_PID_OUTPUT_REVERSED;
     extern const double DRIVE_PID_MAX_ERROR;
     extern const double DRIVE_PID_MAX_INTEGRAL_TERM;
     extern const double DRIVE_PID_MAX_RAMP_RATE;
@@ -447,6 +447,13 @@ namespace constants
     extern const int STANLEY_PREDICTION_HORIZON;
     extern const double STANLEY_PREDICTION_TIME_STEP;
     extern const double STANLEY_MIN_STABLE_SPEED;
+
+    // Holonomic Stanley Controller config.
+    extern const double HOLONOMIC_STANLEY_CROSSTRACK_GAIN;
+    extern const double HOLONOMIC_STANLEY_CTE_DEADBAND_M;
+    extern const double HOLONOMIC_STANLEY_MAX_CTE_ANGLE_DEG;
+    extern const double HOLONOMIC_STANLEY_HEADING_DEADBAND_DEG;
+    extern const double HOLONOMIC_STANLEY_POINT_TURN_THRESH_DEG;
 
     // Pure Pursuit Controller config.
     extern const double CLOSE_RANGE_PENALTY;

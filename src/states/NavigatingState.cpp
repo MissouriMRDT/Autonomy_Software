@@ -74,10 +74,11 @@ namespace statemachine
         // Initialize member variables.
         m_bInitialized       = false;
         m_StuckDetector      = statemachine::TimeIntervalBasedStuckDetector(constants::NAVIGATING_STUCK_CHECK_ATTEMPTS, constants::NAVIGATING_STUCK_CHECK_INTERVAL);
-        m_pStanleyController = std::make_unique<controllers::PredictiveStanleyController>(constants::STANLEY_CROSSTRACK_CONTROL_GAIN,
-                                                                                          constants::STANLEY_ANGULAR_VELOCITY_LIMIT,
-                                                                                          constants::STANLEY_PREDICTION_HORIZON,
-                                                                                          constants::STANLEY_PREDICTION_TIME_STEP);
+        m_pStanleyController = std::make_unique<controllers::HolonomicStanleyController>(constants::HOLONOMIC_STANLEY_CROSSTRACK_GAIN,
+                                                                                         constants::HOLONOMIC_STANLEY_CTE_DEADBAND_M,
+                                                                                         constants::HOLONOMIC_STANLEY_MAX_CTE_ANGLE_DEG,
+                                                                                         constants::HOLONOMIC_STANLEY_HEADING_DEADBAND_DEG,
+                                                                                         constants::HOLONOMIC_STANLEY_POINT_TURN_THRESH_DEG);
 
         // Start state.
         if (!m_bInitialized)
@@ -216,10 +217,10 @@ namespace statemachine
         // Check if we are at the goal waypoint.
         if (stGoalWaypointMeasurement.dDistanceMeters > constants::NAVIGATING_REACHED_GOAL_RADIUS)
         {
-            // Default to normal navigating speed.
-            double dNavigatingSpeed = constants::NAVIGATING_MOTOR_POWER;
+            // Default to normal navigating target speed (m/s).
+            double dTargetVelocityMPS = constants::NAVIGATING_TARGET_VELOCITY;
 
-            // Check if we are at least withing the radius of the goal waypoint. If we are, slow down to search pattern speeds.
+            // Check if we are at least within the radius of the goal waypoint. If we are, scale target speed down proportionally.
             if (constants::NAVIGATING_SLOWDOWN_WITHIN_WAYPOINT_RADIUS && stGoalWaypointMeasurement.dDistanceMeters <= m_stGoalWaypoint.dRadius)
             {
                 // Check if this is the first time entering the radius
@@ -231,20 +232,14 @@ namespace statemachine
                     m_bWithinWaypointRadius = true;
                 }
 
-                // Update navigating power to match the search pattern power.
-                dNavigatingSpeed = constants::SEARCH_MOTOR_POWER;
+                double dSlowdownRatio = (constants::NAVIGATING_MOTOR_POWER > 0.0) ? (constants::SEARCH_MOTOR_POWER / constants::NAVIGATING_MOTOR_POWER) : 0.5;
+                dTargetVelocityMPS *= std::clamp(dSlowdownRatio, 0.0, 1.0);
             }
 
-            // Use stanley to calculate drive move/powers.
-            controllers::PredictiveStanleyController::DriveVector stDriveVector =
-                m_pStanleyController->Calculate(stCurrentRoverPose, constants::NAVIGATING_TARGET_VELOCITY);
-            // Calculate move from goal heading and desired speed.
-            diffdrive::DrivePowers stDriveSpeeds = globals::g_pDriveBoard->CalculateMove(stDriveVector.dVelocity,
-                                                                                         stDriveVector.dThetaHeading,
-                                                                                         stCurrentRoverPose.GetCompassHeading(),
-                                                                                         diffdrive::DifferentialControlMethod::eArcadeDrive);
-            // Send drive powers over RoveComm.
-            globals::g_pDriveBoard->SendDrive(stDriveSpeeds);
+            // Use decoupled Holonomic Stanley + Velocity PID to calculate rover-centric planar twist.
+            swervedrive::DriveTwist stDriveTwist = m_pStanleyController->Calculate(stCurrentRoverPose, dTargetVelocityMPS);
+            // Send drive twist over RoveComm.
+            globals::g_pDriveBoard->SendDrive(stDriveTwist);
         }
         else
         {

@@ -99,7 +99,7 @@ namespace constants
     const double DRIVE_PID_TOLERANCE         = 0.0;      // The max allowable error from the setpoint for the controller to be considered at the setpoint. 0 = Disable.
     const bool DRIVE_PID_OUTPUT_REVERSED     = false;    // Negates the output of the PID controller.
     const bool DRIVE_SQUARE_CONTROL_INPUTS   = false;    // This is used by the DifferentialDrive algorithms. True makes fine inputs smoother, but less responsive.
-    const bool DRIVE_CURVATURE_KINEMATICS_ALLOW_TURN_WHILE_STOPPED = true;    // Whether to enable turning in-place when using curvature drive control.
+    const bool DRIVE_CURVATURE_KINEMATICS_POINT_TURN = true;    // Whether to enable turning in-place when using curvature drive control.
 
     // Drive Board constants
     const float DRIVE_BOARD_MIN_SLOPE    = 3.5;     // The min slope in degrees for fTheta to start calculating multiplier. If fTheta is less: set to max multiplier.
@@ -435,6 +435,13 @@ namespace constants
     const int STANLEY_PREDICTION_HORIZON         = 5;       // The number of predictions to make.
     const double STANLEY_PREDICTION_TIME_STEP    = 0.01;    // The time to pass in seconds between each prediction of the Stanley controller unicycle model.
     const double STANLEY_MIN_STABLE_SPEED        = 0.3;     // The minimum speed that stanley is stable. If too small, rover will be erratic at low speeds.
+
+    // Holonomic Stanley Controller config.
+    const double HOLONOMIC_STANLEY_CROSSTRACK_GAIN       = 0.35;    // Cross-track gain controlling lateral path correction aggressiveness.
+    const double HOLONOMIC_STANLEY_CTE_DEADBAND_M        = 0.75;    // Soft deadband radius (meters) to absorb GPS jitter before strafing.
+    const double HOLONOMIC_STANLEY_MAX_CTE_ANGLE_DEG     = 45.0;    // Maximum lateral steering blend angle (degrees) relative to path tangent.
+    const double HOLONOMIC_STANLEY_HEADING_DEADBAND_DEG  = 10.0;    // Soft heading deadband (degrees) around target heading to absorb IMU/compass jitter.
+    const double HOLONOMIC_STANLEY_POINT_TURN_THRESH_DEG = 45.0;    // Heading error threshold (degrees) above which linear speed tapers down to favor turning.
 
     // Pure Pursuit Controller config.
     const double CLOSE_RANGE_PENALTY = 2.2;    // Additive to insure the index is updated.

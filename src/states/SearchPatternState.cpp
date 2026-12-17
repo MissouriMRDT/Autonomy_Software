@@ -328,7 +328,7 @@ namespace statemachine
         controllers::PurePursuitController::DriveVector stDriveVector = m_pPursuitController->Calculate(stCurrentRoverPose, constants::SEARCH_MOTOR_POWER);
         // Calculate move from goal heading and desired speed.
         swervedrive::DriveTwist stDriveTwist =
-            globals::g_pDriveBoard->CalculateMove(stDriveVector.dVelocity, stDriveVector.dThetaHeading, stCurrentRoverPost.GetCompassHeading());
+            globals::g_pDriveBoard->CalculateMove(stDriveVector.dVelocity, stDriveVector.dThetaHeading, stCurrentRoverPose.GetCompassHeading());
         globals::g_pDriveBoard->SendDrive(stDriveTwist);
 
         return;

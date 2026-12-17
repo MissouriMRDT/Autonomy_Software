@@ -80,7 +80,7 @@ namespace controllers
                                        const double dPointTurnThreshold = constants::HOLONOMIC_STANLEY_POINT_TURN_THRESH_DEG);
             ~HolonomicStanleyController() = default;
 
-            swervedrive::DriveTwist Calculate(const geoops::RoverPose& stCurrentPose, const double dMaxSpeed = constants::NAVIGATING_MOTOR_POWER);
+            swervedrive::DriveTwist Calculate(const geoops::RoverPose& stCurrentPose, const double dTargetVelocityMPS = constants::NAVIGATING_TARGET_VELOCITY);
 
             /////////////////////////////////////////
             // Setters.
@@ -116,12 +116,19 @@ namespace controllers
 
             std::pair<geoops::Waypoint, int> FindClosestWaypointInPath(const geoops::UTMCoordinate& stCurrentPosition, const int nStartIndex) const;
             double ComputeRotationOutput(const double dCurrentHeadingDeg, const double dTargetHeadingDeg, double& dOutHeadingErrorDeg);
+            swervedrive::DriveTwist ComputeDecoupledTwist(const double dUnitWorldEast,
+                                                          const double dUnitWorldNorth,
+                                                          const double dGoalHeadingDeg,
+                                                          const double dActualHeadingDeg,
+                                                          const double dTargetVelocityMPS,
+                                                          const double dCurrentSpeedMPS);
 
             /////////////////////////////////////////
             // Declare private member variables.
             /////////////////////////////////////////
 
-            std::unique_ptr<controllers::PIDController> m_pHeadingPID;    // Internal PID controller used to compute rotational twist (vr) from wrapped heading error.
+            std::unique_ptr<controllers::PIDController> m_pHeadingPID;     // Internal PID controller used to compute rotational twist (vr) from wrapped heading error.
+            std::unique_ptr<controllers::PIDController> m_pVelocityPID;    // Internal PID controller used to regulate linear effort toward target m/s velocity.
             double m_dControlGain;                                        // Cross-track gain controlling how aggressively lateral path error steers back toward the line.
             double m_dCrossTrackDeadband;                                 // Soft deadband radius (meters) to ignore minor GPS jitter without lateral twitching.
             double m_dMaxCrossTrackAngleDeg;                              // Maximum lateral steering blend angle (degrees) relative to path tangent.

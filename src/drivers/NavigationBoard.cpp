@@ -30,7 +30,7 @@ NavigationBoard::NavigationBoard()
     // Initialize member variables.
     m_stLocation                      = geoops::GPSCoordinate(37.951771, -91.778114, 315.0);
     m_tmLastGPSUpdateTime             = std::chrono::system_clock::now();
-    m_tmLastTrueGPSVelocityUpdateTime = std::chrono::system_clock::now();
+    m_tmLastTrueVelocityUpdateTime    = std::chrono::system_clock::now();
     m_tmLastCompassUpdateTime         = std::chrono::system_clock::now();
     m_dTrueVelocity                   = -1.0;
     m_dHeading                        = 0.0;

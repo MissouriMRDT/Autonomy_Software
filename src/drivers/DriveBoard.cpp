@@ -31,9 +31,10 @@
 DriveBoard::DriveBoard()
 {
     // Initialize member variables.
-    m_stDriveTwist.dVx = 0.0;
-    m_stDriveTwist.dVy = 0.0;
-    m_stDriveTwist.dVr = 0.0;
+    m_stDriveTwist.dVx       = 0.0;
+    m_stDriveTwist.dVy       = 0.0;
+    m_stDriveTwist.dVr       = 0.0;
+    m_fDriveEffortMultiplier = 1.0f;
 
     // Configure PID controller for heading hold function.
     m_pPID = std::make_unique<controllers::PIDController>(constants::DRIVE_PID_PROPORTIONAL,
@@ -237,22 +238,29 @@ void DriveBoard::SendStop()
     m_stDriveTwist.dVy = 0.0;
     m_stDriveTwist.dVr = 0.0;
 
-    // Send stop command over RoveComm to drive board.
+    // Send stop command over RoveComm to drive board if DRIVETWIST is defined in the manifest.
     if (network::g_pRoveCommUDPNode)
     {
         auto itTwistCmd = manifest::Core::COMMANDS.find("DRIVETWIST");
-        // Construct a RoveComm packet with the drive data.
-        rovecomm::RoveCommPacket<float> stPacket;
-        stPacket.unDataId    = itTwistCmd->second.DATA_ID;
-        stPacket.unDataCount = itTwistCmd->second.DATA_COUNT;
-        stPacket.eDataType   = itTwistCmd->second.DATA_TYPE;
-        stPacket.vData.emplace_back(static_cast<float>(m_stDriveTwist.dVx));
-        stPacket.vData.emplace_back(static_cast<float>(m_stDriveTwist.dVy));
-        stPacket.vData.emplace_back(static_cast<float>(m_stDriveTwist.dVr));
+        if (itTwistCmd != manifest::Core::COMMANDS.end())
+        {
+            // Construct a RoveComm packet with the drive data.
+            rovecomm::RoveCommPacket<float> stPacket;
+            stPacket.unDataId    = itTwistCmd->second.DATA_ID;
+            stPacket.unDataCount = itTwistCmd->second.DATA_COUNT;
+            stPacket.eDataType   = itTwistCmd->second.DATA_TYPE;
+            stPacket.vData.emplace_back(static_cast<float>(m_stDriveTwist.dVx));
+            stPacket.vData.emplace_back(static_cast<float>(m_stDriveTwist.dVy));
+            stPacket.vData.emplace_back(static_cast<float>(m_stDriveTwist.dVr));
 
-        // Check if we should send packets to the SIM or board.
-        const char* cIPAddress = constants::MODE_SIM ? constants::SIM_IP_ADDRESS.c_str() : manifest::Core::IP_ADDRESS.IP_STR.c_str();
-        network::g_pRoveCommUDPNode->SendUDPPacket(stPacket, cIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);
+            // Check if we should send packets to the SIM or board.
+            const char* cIPAddress = constants::MODE_SIM ? constants::SIM_IP_ADDRESS.c_str() : manifest::Core::IP_ADDRESS.IP_STR.c_str();
+            network::g_pRoveCommUDPNode->SendUDPPacket(stPacket, cIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);
+        }
+        else
+        {
+            LOG_WARNING(logging::g_qSharedLogger, "DRIVETWIST command not found in RoveCommManifest.h; skipping UDP send.");
+        }
     }
     // Submit logger message.
     LOG_DEBUG(logging::g_qSharedLogger, "Sent stop twist to drivetrain.");
@@ -270,8 +278,18 @@ void DriveBoard::SendStop()
  ******************************************************************************/
 float DriveBoard::VariableDriveEffort()
 {
+    if (!globals::g_pCameraHandler)
+    {
+        return 1.0f;
+    }
+
     // Get pointer to camera.
     std::shared_ptr<ZEDCamera> ExampleZEDCam1 = globals::g_pCameraHandler->GetZED(CameraHandler::ZEDCamName::eHeadMainCam);
+    if (!ExampleZEDCam1)
+    {
+        return 1.0f;
+    }
+
     // Declare data structures to store data in.
     sl::SensorsData slSensorData;
 

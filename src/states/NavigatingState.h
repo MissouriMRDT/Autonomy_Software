@@ -11,7 +11,7 @@
 #ifndef NAVIGATING_STATE_H
 #define NAVIGATING_STATE_H
 
-#include "../algorithms/controllers/PredictiveStanleyController.h"
+#include "../algorithms/controllers/HolonomicStanleyController.h"
 #include "../algorithms/planners/GeoPlanner.h"
 #include "../interfaces/State.hpp"
 #include "../util/GeospatialOperations.hpp"
@@ -48,7 +48,7 @@ namespace statemachine
             std::vector<std::shared_ptr<TagDetector>> m_vTagDetectors;
             std::vector<std::shared_ptr<ObjectDetector>> m_vObjectDetectors;
             statemachine::TimeIntervalBasedStuckDetector m_StuckDetector;
-            std::unique_ptr<controllers::PredictiveStanleyController> m_pStanleyController;
+            std::unique_ptr<controllers::HolonomicStanleyController> m_pStanleyController;
             std::vector<geoops::Waypoint> m_vPathCoordinates;
 
         protected:

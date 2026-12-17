@@ -329,7 +329,7 @@ namespace statemachine
         // 4. Execute Move Commands.
         swervedrive::DriveTwist stDriveTwist = globals::g_pDriveBoard->CalculateMove(constants::APPROACH_MARKER_MOTOR_POWER,
                                                                                      m_dHeadingSetPoint,
-                                                                                     stCurrentRoverPost.GetCompassHeading(),
+                                                                                     stCurrentRoverPose.GetCompassHeading(),
                                                                                      m_bDriveBackwards,
                                                                                      false,
                                                                                      false);

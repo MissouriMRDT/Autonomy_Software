@@ -239,10 +239,11 @@ class NavigationBoard
 
             // Acquire write lock for writing to true GPS velocity member variable.
             std::unique_lock<std::shared_mutex> lk(m_muTrueVelocityMutex);
-            // Repack data from RoveCommPacket into member variable if packet data exits.
+            // Repack data from RoveCommPacket into member variable and update timestamp if packet data exists.
             if (!stPacket.vData.empty())
             {
-                m_dTrueVelocity = stPacket.vData[0];
+                m_dTrueVelocity                = stPacket.vData[0];
+                m_tmLastTrueVelocityUpdateTime = tmCurrentTime;
             }
 
             // Unlock mutex.

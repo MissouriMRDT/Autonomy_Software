@@ -111,7 +111,8 @@ namespace controllers
         // Extract current UTM position, compass heading (0 = North, CW positive), and current speed in m/s.
         const geoops::UTMCoordinate& stRoverPos = stCurrentPose.GetUTMCoordinate();
         const double dActualHeadingDeg          = stCurrentPose.GetCompassHeading();
-        const double dCurrentSpeedMPS           = (globals::g_pNavigationBoard != nullptr) ? globals::g_pNavigationBoard->GetVelocity() : 0.0;
+        const double dRawSpeedMPS               = (globals::g_pNavigationBoard != nullptr) ? globals::g_pNavigationBoard->GetVelocity() : 0.0;
+        const double dCurrentSpeedMPS           = std::isfinite(dRawSpeedMPS) ? dRawSpeedMPS : 0.0;
 
         // Advance closest-segment index monotonically forward so GPS backward jitter doesn't cause ping-ponging.
         std::pair<geoops::Waypoint, int> stClosestResult = FindClosestWaypointInPath(stRoverPos, m_nCurrentReferencePathTargetIndex);
@@ -156,25 +157,38 @@ namespace controllers
                 // Normalize direction toward final goal and pick desired heading based on active mode.
                 double dUnitEast  = dToGoalEast / dDistToGoal;
                 double dUnitNorth = dToGoalNorth / dDistToGoal;
-                double dGoalHeadingDeg =
-                    (m_eControlMode == ControlMode::eCrabwalk) ? m_dFixedHeadingDeg : geoops::CalculateGeoMeasurement(stRoverPos, stLastPoint).dStartRelativeBearing;
+                double dGoalMathDeg    = std::atan2(dToGoalNorth, dToGoalEast) * (180.0 / M_PI);
+                double dGoalHeadingDeg = (m_eControlMode == ControlMode::eCrabwalk) ? m_dFixedHeadingDeg : std::fmod(90.0 - dGoalMathDeg + 360.0, 360.0);
 
                 return ComputeDecoupledTwist(dUnitEast, dUnitNorth, dGoalHeadingDeg, dActualHeadingDeg, dTargetVelocityMPS, dCurrentSpeedMPS);
             }
         }
 
         // Compute current path segment tangent vector (East, North).
-        int nIdx                                    = m_nCurrentReferencePathTargetIndex;
-        int nNextIdx                                = std::min(nIdx + 1, static_cast<int>(m_vReferencePath.size()) - 1);
-        const geoops::UTMCoordinate& stSegmentStart = m_vReferencePath[nIdx].GetUTMCoordinate();
-        const geoops::UTMCoordinate& stSegmentEnd   = m_vReferencePath[nNextIdx].GetUTMCoordinate();
 
-        double dForwardVectorX                      = stSegmentEnd.dEasting - stSegmentStart.dEasting;
-        double dForwardVectorY                      = stSegmentEnd.dNorthing - stSegmentStart.dNorthing;
-        double dForwardNorm                         = std::hypot(dForwardVectorX, dForwardVectorY);
+        int nIdx               = m_nCurrentReferencePathTargetIndex;
+        int nMaxIdx            = static_cast<int>(m_vReferencePath.size()) - 2;
+        double dForwardVectorX = 0.0;
+        double dForwardVectorY = 0.0;
+        double dForwardNorm    = 0.0;
 
-        // Guard against degenerate zero-length path segments.
-        if (dForwardNorm < 1e-9)
+        while (nIdx <= nMaxIdx)
+        {
+            const geoops::UTMCoordinate& stSegmentStart = m_vReferencePath[nIdx].GetUTMCoordinate();
+            const geoops::UTMCoordinate& stSegmentEnd   = m_vReferencePath[nIdx + 1].GetUTMCoordinate();
+            dForwardVectorX                             = stSegmentEnd.dEasting - stSegmentStart.dEasting;
+            dForwardVectorY                             = stSegmentEnd.dNorthing - stSegmentStart.dNorthing;
+            dForwardNorm                                = std::hypot(dForwardVectorX, dForwardVectorY);
+
+            if (dForwardNorm >= 1e-3)
+            {
+                break;
+            }
+            ++nIdx;
+        }
+        m_nCurrentReferencePathTargetIndex = std::min(nIdx, nMaxIdx);
+
+        if (dForwardNorm < 1e-3)
         {
             return {0.0, 0.0, 0.0};
         }
@@ -251,12 +265,12 @@ namespace controllers
         if (m_eControlMode == ControlMode::eBanking && std::abs(dHeadingErrorDeg) > m_dPointTurnThresholdDeg)
         {
             double dZeroSpeedAngle = (m_dPointTurnThresholdDeg < 90.0) ? 90.0 : 180.0;
-            double dDenom          = std::max(1.0, dZeroSpeedAngle - m_dPointTurnThresholdDeg);
+            double dDenom          = std::max(1e-6, dZeroSpeedAngle - m_dPointTurnThresholdDeg);
             dTurnTaper             = std::clamp(1.0 - ((std::abs(dHeadingErrorDeg) - m_dPointTurnThresholdDeg) / dDenom), 0.0, 1.0);
         }
 
         // Calculate regulated linear effort using Velocity PID, resetting while stopped to avoid integral windup.
-        // dEffectiveTargetMPS not dTargetVelocityMPS to avoid integrand windup.
+        // Scale target velocity before Velocity PID so turning does not wind up the integrator.
         double dEffectiveTargetMPS = dTargetVelocityMPS * dTurnTaper;
         double dLinearEffort       = 0.0;
         if (dEffectiveTargetMPS <= 0.0)
@@ -266,7 +280,7 @@ namespace controllers
         else
         {
             double dRegulatedEffort = m_pVelocityPID->CalculateVelocity(dCurrentSpeedMPS, dEffectiveTargetMPS);
-            dLinearEffort           = std::clamp(dRegulatedEffort, 0.0, 1.0) * dTurnTaper;
+            dLinearEffort           = std::isfinite(dRegulatedEffort) ? std::clamp(dRegulatedEffort, 0.0, 1.0) : 0.0;
         }
 
         // Rotate scaled world velocity vector into rover-centric (vx, vy) and desaturate.
@@ -601,8 +615,13 @@ namespace controllers
             double dPX                   = stCurrentPosition.dEasting - stA.dEasting;
             double dPY                   = stCurrentPosition.dNorthing - stA.dNorthing;
             double sSegmentLengthSquared = dSX * dSX + dSY * dSY;
+            // Skip degenerate zero-length segments so they are never selected over valid segments.
+            if (sSegmentLengthSquared < 1e-6)
+            {
+                continue;
+            }
             // Clamp normalized projection t to [0, 1] so the projected point lies on the segment.
-            double dProjT = (sSegmentLengthSquared > 0.0) ? std::clamp((dPX * dSX + dPY * dSY) / sSegmentLengthSquared, 0.0, 1.0) : 0.0;
+            double dProjT = std::clamp((dPX * dSX + dPY * dSY) / sSegmentLengthSquared, 0.0, 1.0);
 
             // Compute projected point coordinates and squared distance to rover.
             double dProjX = stA.dEasting + dProjT * dSX;

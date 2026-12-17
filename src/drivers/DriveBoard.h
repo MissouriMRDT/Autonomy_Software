@@ -79,7 +79,7 @@ class DriveBoard
 
         swervedrive::DriveTwist m_stDriveTwist;                // Struct used to store the rover-centric planar twist (vx, vy, vr) of the robot.
         std::unique_ptr<controllers::PIDController> m_pPID;    // The PID controller used for driving towards a heading.
-        float m_fDriveEffortMultiplier;                        // The current drive effort multiplier. This is adjusted over RoveComm.
+        float m_fDriveEffortMultiplier = 1.0f;                 // The current drive effort multiplier. This is adjusted over RoveComm.
         mutable std::shared_mutex m_muDriveEffortMutex;        // Mutex used for changing the drive efforts.
         const float m_fMinSlope = constants::DRIVE_BOARD_MIN_SLOPE;
         const float m_fMaxSlope = constants::DRIVE_BOARD_MAX_SLOPE;
@@ -104,6 +104,11 @@ class DriveBoard
         {
             // Not using this.
             (void) stdAddr;
+
+            if (stPacket.vData.empty())
+            {
+                return;
+            }
 
             // Clamp the incoming multiplier to [0.0, 1.0].
             float fClampedMultiplier = std::clamp(std::fabs(stPacket.vData[0]), 0.0f, 1.0f);

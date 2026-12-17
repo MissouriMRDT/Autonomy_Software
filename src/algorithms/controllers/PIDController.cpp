@@ -52,6 +52,7 @@ namespace controllers
         m_dLastError              = 0.0;
         m_dOutputRampRate         = 0.0;
         m_dLastControlOutput      = 0.0;
+        m_dTolerance              = 0.0;
         m_dOutputFilter           = 0.0;
         m_dMaxSetpointDifference  = 0.0;
         m_dMinimumContinuousInput = 0.0;
@@ -83,36 +84,32 @@ namespace controllers
         double dFFTermOutput;
         double dOutput;
 
-        // Update setpoint member variable.
-        m_dSetpoint = dSetpoint;
+        // Update setpoint and compute raw error from setpoint.
+        m_dSetpoint   = dSetpoint;
+        double dError = dSetpoint - dActual;
 
-        // Apply the sliding setpoint range adjust if necessary.
-        if (m_dMaxSetpointDifference != 0)
+        // Wrap continuous error first so clamping and tolerance operate on shortest signed difference.
+        if (m_bControllerIsContinuous)
         {
-            // Clamp current setpoint value within a certain range of the current actual.
-            m_dSetpoint = numops::Clamp(m_dSetpoint, dActual - m_dMaxSetpointDifference, dActual + m_dMaxSetpointDifference);
+            double dErrorBound = (m_dMaximumContinuousInput - m_dMinimumContinuousInput) / 2.0;
+            dError             = numops::InputAngleModulus(dError, -dErrorBound, dErrorBound);
         }
 
-        // Determine error from setpoint.
-        double dError = dSetpoint - dActual;
+        // Apply the sliding setpoint range adjust if necessary and keep m_dSetpoint consistent.
+        if (m_dMaxSetpointDifference != 0)
+        {
+            dError      = numops::Clamp(dError, -m_dMaxSetpointDifference, m_dMaxSetpointDifference);
+            m_dSetpoint = dActual + dError;
+        }
+
         // Check if the controller is within the tolerance.
         if (numops::Bounded(dError, -m_dTolerance, m_dTolerance))
         {
-            // Reset the error sum.
             dError = 0.0;
         }
 
-        // Check if the input, and therefor controller is continuous.
-        if (m_bControllerIsContinuous)
-        {
-            // Calculate error bounds.
-            double dErrorBound = (m_dMaximumContinuousInput - m_dMinimumContinuousInput) / 2.0;
-            // Wrap heading.
-            dError = numops::InputAngleModulus(dError, -dErrorBound, dErrorBound);
-        }
-
         // Calculate feedforward term.
-        dFFTermOutput = m_dKff * dSetpoint;
+        dFFTermOutput = m_dKff * m_dSetpoint;
         // Calculate proportional term.
         dPTermOutput = m_dKp * dError;
 
@@ -128,10 +125,8 @@ namespace controllers
             m_bFirstCalculation = false;
         }
 
-        // Calculate derivative term.
-        // Note, derivative is actually negative and "slows" the system if it's doing
-        // the correct thing. Small gain values help prevent output spikes and overshoot.
-        dDTermOutput = -m_dKd * (dError - m_dLastError);
+        // Calculate derivative term: positive Kd damps approaching error changes and resists overshoot.
+        dDTermOutput = m_dKd * (dError - m_dLastError);
         m_dLastError = dError;
 
         // Calculate integral term.
@@ -256,8 +251,8 @@ namespace controllers
             dError = 0.0;
         }
 
-        // Calculate feedforward term.
-        dFFTermOutput = m_dKff * dGoalVelo;
+        // Calculate feedforward term using possibly clamped setpoint.
+        dFFTermOutput = m_dKff * m_dSetpoint;
         // Calculate proportional term.
         dPTermOutput = m_dKp * dError;
         // Check if this is the first time doing a calculation.
@@ -270,10 +265,8 @@ namespace controllers
             // Set first calculation toggle to false.
             m_bFirstCalculation = false;
         }
-        // Calculate derivative term.
-        // Note, derivative is actually negative and "slows" the system if it's doing
-        // the correct thing. Small gain values help prevent output spikes and overshoot.
-        dDTermOutput = -m_dKd * (dError - m_dLastError);
+        // Calculate derivative term: positive Kd damps approaching velocity error changes.
+        dDTermOutput = m_dKd * (dError - m_dLastError);
         m_dLastError = dError;
         // Calculate integral term.
         // The integral term is more complex. There's several things to factor in to make it easier to deal with.
@@ -439,17 +432,22 @@ namespace controllers
      ******************************************************************************/
     void PIDController::SetIntegral(const double dKi)
     {
-        // Check if the current I gain is not zero and we need to scale our current error.
-        if (m_dKi != 0)
+        // Scale accumulated error and max error only when new Ki is non-zero to avoid divide-by-zero / NaN.
+        if (dKi != 0.0)
         {
-            // Scale the current error sum, to match the new integral gain.
-            m_dErrorSum = m_dErrorSum * (m_dKi / dKi);
+            if (m_dKi != 0.0)
+            {
+                m_dErrorSum = m_dErrorSum * (m_dKi / dKi);
+            }
+            if (m_dMaxIEffort != 0.0)
+            {
+                m_dMaxIError = m_dMaxIEffort / dKi;
+            }
         }
-        // Check if max integral term effort is enabled.
-        if (m_dMaxIEffort != 0)
+        else
         {
-            // Update max error from new integral and max effort.
-            m_dMaxIError = m_dMaxIEffort / dKi;
+            m_dErrorSum  = 0.0;
+            m_dMaxIError = 0.0;
         }
 
         // Assign integral gain member variable.
@@ -584,8 +582,8 @@ namespace controllers
     {
         // Assign member variable.
         m_dMaxIEffort = std::fabs(dMaxIEffort);
-        // Update max error from new integral and max effort.
-        m_dMaxIError = m_dMaxIEffort / m_dKi;
+        // Update max error from new integral and max effort, guarding Ki == 0.
+        m_dMaxIError = (m_dKi != 0.0) ? (m_dMaxIEffort / m_dKi) : 0.0;
     }
 
     /******************************************************************************
