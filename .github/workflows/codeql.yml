@@ -2,10 +2,10 @@ name: "CodeQL"
 
 on:
   pull_request:
-    branches: ["development"]
+    branches: ["development", "production"]
 
   push:
-    branches: ["development"]
+    branches: ["development", "production"]
 
   workflow_dispatch:
 
