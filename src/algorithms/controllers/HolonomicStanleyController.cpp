@@ -9,6 +9,7 @@
  ******************************************************************************/
 
 #include "./HolonomicStanleyController.h"
+#include "../../AutonomyGlobals.h"
 #include "../../AutonomyLogging.h"
 #include "../../util/NumberOperations.hpp"
 #include "../../util/planners/PathPostProcessing.hpp"
@@ -73,19 +74,32 @@ namespace controllers
         m_pHeadingPID->SetOutputRampRate(constants::DRIVE_PID_MAX_RAMP_RATE);
         m_pHeadingPID->SetOutputFilter(constants::DRIVE_PID_OUTPUT_FILTER);
         m_pHeadingPID->SetDirection(constants::DRIVE_PID_OUTPUT_REVERSED);
+
+        // Configure internal velocity PID (closed-loop speed control in m/s).
+        m_pVelocityPID = std::make_unique<controllers::PIDController>(constants::VELOCITY_PID_PROPORTIONAL,
+                                                                      constants::VELOCITY_PID_INTEGRAL,
+                                                                      constants::VELOCITY_PID_DERIVATIVE,
+                                                                      constants::VELOCITY_PID_FEEDFORWARD);
+        m_pVelocityPID->SetMaxSetpointDifference(constants::VELOCITY_PID_MAX_ERROR);
+        m_pVelocityPID->SetMaxIntegralEffort(constants::VELOCITY_PID_MAX_INTEGRAL_TERM);
+        m_pVelocityPID->SetOutputLimits(-1.0, 1.0);
+        m_pVelocityPID->SetOutputRampRate(constants::VELOCITY_PID_MAX_RAMP_RATE);
+        m_pVelocityPID->SetOutputFilter(constants::VELOCITY_PID_OUTPUT_FILTER);
+        m_pVelocityPID->SetTolerance(constants::VELOCITY_PID_TOLERANCE);
+        m_pVelocityPID->SetDirection(constants::VELOCITY_PID_OUTPUT_REVERSED);
     }
 
     /******************************************************************************
      * @brief Computes a rover-centric planar twist (vx, vy, vr) to track the reference path.
      *
      * @param stCurrentPose - Current pose of the rover (UTM position + compass heading).
-     * @param dMaxSpeed - Maximum normalized linear speed in [0.0, 1.0].
+     * @param dTargetVelocityMPS - Target linear velocity in meters per second.
      * @return swervedrive::DriveTwist - Desaturated rover-centric twist (vx, vy, vr).
      *
      * @author ajbuter (aiden.buter@gmail.com)
      * @date 2026-12-15
      ******************************************************************************/
-    swervedrive::DriveTwist HolonomicStanleyController::Calculate(const geoops::RoverPose& stCurrentPose, const double dMaxSpeed)
+    swervedrive::DriveTwist HolonomicStanleyController::Calculate(const geoops::RoverPose& stCurrentPose, const double dTargetVelocityMPS)
     {
         // Need at least 2 waypoints to define a path segment
         if (m_vReferencePath.size() < 2)
@@ -94,9 +108,10 @@ namespace controllers
             return {0.0, 0.0, 0.0};
         }
 
-        // Extract current UTM position and compass heading (0 = North, CW positive).
+        // Extract current UTM position, compass heading (0 = North, CW positive), and current speed in m/s.
         const geoops::UTMCoordinate& stRoverPos = stCurrentPose.GetUTMCoordinate();
         const double dActualHeadingDeg          = stCurrentPose.GetCompassHeading();
+        const double dCurrentSpeedMPS           = (globals::g_pNavigationBoard != nullptr) ? globals::g_pNavigationBoard->GetVelocity() : 0.0;
 
         // Advance closest-segment index monotonically forward so GPS backward jitter doesn't cause ping-ponging.
         std::pair<geoops::Waypoint, int> stClosestResult = FindClosestWaypointInPath(stRoverPos, m_nCurrentReferencePathTargetIndex);
@@ -144,14 +159,7 @@ namespace controllers
                 double dGoalHeadingDeg =
                     (m_eControlMode == ControlMode::eCrabwalk) ? m_dFixedHeadingDeg : geoops::CalculateGeoMeasurement(stRoverPos, stLastPoint).dStartRelativeBearing;
 
-                // Compute rotational twist and rotate world velocity into rover-centric (vx, vy).
-                double dHeadingErrorDeg = 0.0;
-                double dVr              = ComputeRotationOutput(dActualHeadingDeg, dGoalHeadingDeg, dHeadingErrorDeg);
-
-                double dVx              = 0.0;
-                double dVy              = 0.0;
-                swervedrive::WorldToRoverFrame(dUnitEast * dMaxSpeed, dUnitNorth * dMaxSpeed, dActualHeadingDeg, dVx, dVy);
-                return swervedrive::DesaturateTwist({dVx, dVy, dVr});
+                return ComputeDecoupledTwist(dUnitEast, dUnitNorth, dGoalHeadingDeg, dActualHeadingDeg, dTargetVelocityMPS, dCurrentSpeedMPS);
             }
         }
 
@@ -191,7 +199,7 @@ namespace controllers
         }
 
         // Compute bounded Stanley steering angle (radians) from cross-track error.
-        double dEffectiveSpeed = std::max(std::abs(dMaxSpeed), constants::STANLEY_MIN_STABLE_SPEED);
+        double dEffectiveSpeed = std::max(std::abs(dCurrentSpeedMPS), constants::STANLEY_MIN_STABLE_SPEED);
         double dSteerAngleRad  = std::atan2(m_dControlGain * dEffectiveCTE, dEffectiveSpeed);
         double dMaxSteerRad    = m_dMaxCrossTrackAngleDeg * (M_PI / 180.0);
         dSteerAngleRad         = std::clamp(dSteerAngleRad, -dMaxSteerRad, dMaxSteerRad);
@@ -208,24 +216,63 @@ namespace controllers
         double dPathHeadingDeg = std::fmod(90.0 - dSegmentMathDeg + 360.0, 360.0);
         double dGoalHeadingDeg = (m_eControlMode == ControlMode::eCrabwalk) ? m_dFixedHeadingDeg : dPathHeadingDeg;
 
+        return ComputeDecoupledTwist(dWorldEast, dWorldNorth, dGoalHeadingDeg, dActualHeadingDeg, dTargetVelocityMPS, dCurrentSpeedMPS);
+    }
+
+    /******************************************************************************
+     * @brief Combines closed-loop rotational twist, eBanking point-turn taper,
+     *      closed-loop m/s Velocity PID effort, and world-to-rover frame rotation.
+     *
+     * @param dUnitWorldEast - Desired world-frame unit velocity X (East).
+     * @param dUnitWorldNorth - Desired world-frame unit velocity Y (North).
+     * @param dGoalHeadingDeg - Desired rover chassis compass heading (0-360 deg).
+     * @param dActualHeadingDeg - Current rover compass heading (0-360 deg).
+     * @param dTargetVelocityMPS - Target speed in meters per second.
+     * @param dCurrentSpeedMPS - Measured speed in meters per second.
+     * @return swervedrive::DriveTwist - Desaturated rover-centric planar twist.
+     *
+     * @author ajbuter (aiden.buter@gmail.com)
+     * @date 2026-12-15
+     ******************************************************************************/
+    swervedrive::DriveTwist HolonomicStanleyController::ComputeDecoupledTwist(const double dUnitWorldEast,
+                                                                              const double dUnitWorldNorth,
+                                                                              const double dGoalHeadingDeg,
+                                                                              const double dActualHeadingDeg,
+                                                                              const double dTargetVelocityMPS,
+                                                                              const double dCurrentSpeedMPS)
+    {
         // Compute rotational twist vr using soft heading deadband (absorbs ~10 deg heading noise).
         double dHeadingErrorDeg = 0.0;
         double dVr              = ComputeRotationOutput(dActualHeadingDeg, dGoalHeadingDeg, dHeadingErrorDeg);
 
         // In Banking mode, smoothly taper linear speed down if heading error exceeds threshold
         // so the rover point-turns toward the path instead of driving fast sideways.
-        double dLinearSpeed = dMaxSpeed;
+        double dTurnTaper = 1.0;
         if (m_eControlMode == ControlMode::eBanking && std::abs(dHeadingErrorDeg) > m_dPointTurnThresholdDeg)
         {
-            double dDenom     = std::max(1.0, 90.0 - m_dPointTurnThresholdDeg);
-            double dTurnTaper = 1.0 - ((std::abs(dHeadingErrorDeg) - m_dPointTurnThresholdDeg) / dDenom);
-            dLinearSpeed *= std::clamp(dTurnTaper, 0.0, 1.0);
+            double dZeroSpeedAngle = (m_dPointTurnThresholdDeg < 90.0) ? 90.0 : 180.0;
+            double dDenom          = std::max(1.0, dZeroSpeedAngle - m_dPointTurnThresholdDeg);
+            dTurnTaper             = std::clamp(1.0 - ((std::abs(dHeadingErrorDeg) - m_dPointTurnThresholdDeg) / dDenom), 0.0, 1.0);
         }
 
-        // Rotate world velocity vector into rover-centric (vx, vy) and desaturate.
+        // Calculate regulated linear effort using Velocity PID, resetting while stopped to avoid integral windup.
+        // dEffectiveTargetMPS not dTargetVelocityMPS to avoid integrand windup.
+        double dEffectiveTargetMPS = dTargetVelocityMPS * dTurnTaper;
+        double dLinearEffort       = 0.0;
+        if (dEffectiveTargetMPS <= 0.0)
+        {
+            m_pVelocityPID->Reset();
+        }
+        else
+        {
+            double dRegulatedEffort = m_pVelocityPID->CalculateVelocity(dCurrentSpeedMPS, dEffectiveTargetMPS);
+            dLinearEffort           = std::clamp(dRegulatedEffort, 0.0, 1.0) * dTurnTaper;
+        }
+
+        // Rotate scaled world velocity vector into rover-centric (vx, vy) and desaturate.
         double dVx = 0.0;
         double dVy = 0.0;
-        swervedrive::WorldToRoverFrame(dWorldEast * dLinearSpeed, dWorldNorth * dLinearSpeed, dActualHeadingDeg, dVx, dVy);
+        swervedrive::WorldToRoverFrame(dUnitWorldEast * dLinearEffort, dUnitWorldNorth * dLinearEffort, dActualHeadingDeg, dVx, dVy);
 
         return swervedrive::DesaturateTwist({dVx, dVy, dVr});
     }
@@ -274,9 +321,10 @@ namespace controllers
      ******************************************************************************/
     void HolonomicStanleyController::SetReferencePath(const std::vector<geoops::Waypoint>& vReferencePath)
     {
-        // Reset path progress and heading PID state when starting a new path.
+        // Reset path progress and heading/velocity PID state when starting a new path.
         m_nCurrentReferencePathTargetIndex = 0;
         m_pHeadingPID->Reset();
+        m_pVelocityPID->Reset();
         // Smooth discrete planner waypoints with a Catmull-Rom / B-spline curve.
         m_vReferencePath = pathplanners::postprocessing::FitPathWithBSpline(vReferencePath);
     }
@@ -598,13 +646,3 @@ namespace controllers
         return {geoops::Waypoint(stBestCoord), nBestSegmentIndex};
     }
 }    // namespace controllers
-
- * @brief This namespace stores classes, functions, and structs that are used to
- *      implement different controllers that implement advanced control systems
- *      used for accurate and precise robotic control.
- *
- *
- * @author ajbuter (aiden.buter@gmail.com)
- * @date 2026-12-15
- ******************************************************************************/
-namespace controllers
