@@ -49,10 +49,8 @@ cd ../..
 rm -rf libdatachannel
 
 
-#OLD - can possibly remove if this is really fast to run
-# Create Package
-#dpkg --build /tmp/pkg/libdatachannel_${LIBDATACHANNEL_VERSION}_amd64
-# Create Package Directory
-#mkdir -p /tmp/pkg/deb
-# Copy Package
-#cp /tmp/pkg/libdatachannel_${LIBDATACHANNEL_VERSION}_amd64.deb /tmp/pkg/deb/libdatachannel_${LIBDATACHANNEL_VERSION}_amd64.deb
+#Create Package
+dpkg --build /tmp/pkg/libdatachannel_${LIBDATACHANNEL_VERSION}_amd64
+
+# Install Debian Package
+sudo dpkg -i /tmp/pkg/libdatachannel_${LIBDATACHANNEL_VERSION}_amd64.deb

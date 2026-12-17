@@ -46,9 +46,8 @@ make install
 cd ../..
 rm -rf quill
 
-# Create Package
-#dpkg --build /tmp/pkg/quill_${QUILL_VERSION}_amd64
-# Create Package Directory
-#mkdir -p /tmp/pkg/deb
-# Copy Package
-#cp /tmp/pkg/quill_${QUILL_VERSION}_amd64.deb /tmp/pkg/deb/quill_${QUILL_VERSION}_amd64.deb
+#Create Package
+dpkg --build /tmp/pkg/quill_${QUILL_VERSION}_amd64
+
+# Install Debian Package
+sudo dpkg -i /tmp/pkg/quill_${QUILL_VERSION}_amd64.deb

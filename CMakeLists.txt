@@ -18,15 +18,13 @@ if(NOT GCC_VERSION VERSION_EQUAL "10.0")
     message(FATAL_ERROR "Only GCC 10.0 is allowed! Detected GCC version ${GCC_VERSION}.")
 endif()
 
-## C++ and CUDA Version
+## C++ Version 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CUDA_STANDARD 20)
-set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++20")
 
 ## Project Name and Version
-project(Autonomy_Software VERSION 24.05.00 LANGUAGES C CXX CUDA)
+project(Autonomy_Software VERSION 24.05.00 LANGUAGES C CXX)
 
 ## CMake Policies
 set(CMAKE_SUPPRESS_DEVELOPER_WARNINGS 1 CACHE INTERNAL "Suppress developer warnings")
@@ -77,6 +75,8 @@ option(RC_CROSS_COMPILE "Cross-Compile RoveComm for Windows and Linux" OFF)
 
 ## Enable or Disable Printing All CMake Variables
 option(LIST_ALL_VARS "Print all CMake Variables" OFF)
+
+option(ENABLE_CUDA "Enable CUDA support" ON)
 
 ####################################################################################################################
 ##                                         Configuration Based on Options                                         ##
@@ -157,6 +157,15 @@ else()
     message("--   [ ]: Print All CMake Variables: Disabled")
 endif()
 
+#Enable CUDA support
+if(ENABLE_CUDA)
+    message("--   [x]: CUDA Support: Enabled")
+    enable_language(CUDA)
+
+else()
+    message("--   []: CUDA Support: Disabled")
+endif()
+
 ####################################################################################################################
 ##                                           Dependencies and Libraries                                           ##
 ####################################################################################################################
@@ -184,9 +193,6 @@ find_package(Threads REQUIRED)
 
 ## Find OpenMP
 find_package(OpenMP REQUIRED)
-
-## Find OpenMS
-find_package(OpenMS REQUIRED)
 
 ## Find Quill
 find_package(quill REQUIRED)
@@ -239,16 +245,6 @@ set(TORCH_CUDA_ARCH_LIST "8.0 8.6 8.9 9.0")
 find_package(Torch REQUIRED)
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${TORCH_CXX_FLAGS}")
 
-## Find OpenMPI. This is needed by PCL.
-find_package(MPI REQUIRED)
-include_directories(${MPI_INCLUDE_PATH})
-
-## Fine PointCloudLibrary.
-find_package(PCL REQUIRED)
-include_directories(${PCL_INCLUDE_DIRS})
-link_directories(${PCL_LIBRARY_DIRS})
-add_definitions(${PCL_DEFINITIONS})
-
 ## Define libraries for ZED. Optionally static or dynamic.
 if (LINK_SHARED_ZED)
     set(ZED_LIBS ${ZED_LIBRARIES} CUDA::toolkit)
@@ -295,7 +291,6 @@ endif()
 ## Link Libraries
 set(AUTONOMY_LIBRARIES  Threads::Threads
                         OpenMP::OpenMP_CXX
-                        OpenMS
                         ${DUCKDB_LIBRARY}
                         Eigen3::Eigen
                         RoveComm_CPP
@@ -309,8 +304,6 @@ set(AUTONOMY_LIBRARIES  Threads::Threads
                         ${GeographicLib_LIBRARIES}
                         ${ZED_LIBS}
                         ${TORCH_LIBRARIES}
-                        ${MPI_LIBRARIES}
-                        ${PCL_LIBRARIES}
                         gcov
 )
 target_link_libraries(${EXE_NAME} PRIVATE ${AUTONOMY_LIBRARIES})

@@ -14,8 +14,9 @@ LABEL org.opencontainers.image.description="Docker Image for Ubuntu ${UBUNTU_MAJ
 
 ARG TZ="America/Chicago"
 ARG CMAKE_VERSION="3.30.2"
+ARG DUCKDB_VERSION="1.5.2"
 #UBUNTU_MAJOR is re-declared here so it is accessible for setting the docker file label later. Without this line, it is only be accessible to the FROM command above
-ARG UBUNTU_MAJOR
+ARG UBUNTU_MAJOR="22"
 
 # Set Non-Interactive Mode
 ARG DEBIAN_FRONTEND=noninteractive
@@ -29,7 +30,8 @@ RUN apt-get update
 
 #REQUIRED PACKAGES: 
     #sudo - required to install packages
-    #cmake, gcc, g++ - used to build c++ code
+    #wget is needed to download duckDB
+    #gcc-10 g++10 are necessary for building c++ code, gcovr is used for code coverage reports
     #build-essential - necessary for building packages from source
     #git - used for version configuration
     #pkg-config - used to manage library compile/link flags
@@ -43,10 +45,14 @@ RUN apt-get update
     #python3-pip is used to to get Pytorch specifically
     #python3-numpy is generally useful and is probably required for something
     #lib-opencv-dev is used for vision models in general
+    #curl is used for the shell script to install c++
+    #nlohmann-json3-dev is mentioned in CMake, it is assumed to be useful
+    #unzip is needed when downloading DuckDB
 
 RUN apt-get update && apt-get install --no-install-recommends -y \
     sudo \
-    cmake gcc g++ \
+    wget \
+    gcc-10 g++-10 gcovr \
     build-essential \
     git \
     pkg-config \
@@ -59,7 +65,11 @@ RUN apt-get update && apt-get install --no-install-recommends -y \
     python3-dev \
     python3-pip \
     python3-numpy \
-    libopencv-dev
+    libopencv-dev \
+    curl \
+    nlohmann-json3-dev \
+    gcovr \
+    unzip
     
 #Optional pacakges
     #ffmpeg is generally nice to have for video processing
@@ -77,19 +87,39 @@ RUN apt-get update && apt-get install --no-install-recommends -y \
     git-lfs \
     cowsay lolcat 
 
+# Install CMake
+#This script copies the file temporarily. The file is not included in the final Docker image
+ARG CMAKE_VERSION="3.30.2"
+RUN --mount=type=bind,source=install-cmake.sh,target=/tmp/install-cmake.sh \
+    bash /tmp/install-cmake.sh ${CMAKE_VERSION};
+
 #Use pip to install the CPU version of PyTorch (CUDA support is given by a different implementation)
 RUN pip3 install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 
 #Build libdatachannel from source (required for some of the sim camera implementations). The command includes the 
 #This is fast so it's included as part of the dockerfile instead of pulling a package from Github.
 #This script copies the file temporarily. The file is not included in the final Docker image
-RUN --mount=type=bind,source=libdatachannel-amd64-JammyCPU-pkg.sh,target=/tmp/libdatachannel-amd64-JammyCPU-pkg \
-    bash /tmp/libdatachannel-amd64-JammyCPU-pkg
+RUN --mount=type=bind,source=libdatachannel-amd64-JammyCPU-pkg.sh,target=/tmp/libdatachannel-amd64-JammyCPU-pkg.sh \
+    bash /tmp/libdatachannel-amd64-JammyCPU-pkg.sh
 
 #Build quill from source (used for logging)
 #This is fast so it's included as part of the dockerfile instead of pulling a package from Github
-RUN --mount=type=bind,source=quill-amd64-JammyCPU-pkg.sh,target=/tmp/quill-amd64-JammyCPU-pkg \
-    bash /tmp/quill-amd64-JammyCPU-pkg
+RUN --mount=type=bind,source=quill-amd64-JammyCPU-pkg.sh,target=/tmp/quill-amd64-JammyCPU-pkg.sh \
+    bash /tmp/quill-amd64-JammyCPU-pkg.sh
+
+#Set gcc, g++, and gcov version to default to version 10
+RUN update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-10 100 --slave /usr/bin/g++ \
+    g++ /usr/bin/g++-10 --slave /usr/bin/gcov gcov /usr/bin/gcov-10
+
+# Install DuckDB (amd64)
+ARG DUCKDB_VERSION="1.5.2"
+RUN wget -q https://github.com/duckdb/duckdb/releases/download/v${DUCKDB_VERSION}/libduckdb-linux-amd64.zip && \
+    unzip libduckdb-linux-amd64.zip -d /tmp/duckdb && \
+    cp /tmp/duckdb/libduckdb.so /usr/local/lib/ && \
+    cp /tmp/duckdb/duckdb.hpp /usr/local/include/ && \
+    cp /tmp/duckdb/duckdb.h /usr/local/include/ && \
+    ldconfig && \
+    rm -rf /tmp/duckdb libduckdb-linux-amd64.zip
 
 # Set Timezone
 RUN echo "${TZ}" > /etc/localtime && \
