@@ -383,7 +383,7 @@ namespace constants
     const double STUCK_OBSTACLE_RADIUS       = 5.0;     // Radius in meters of declared obstacle.
 
     // Reverse State.
-    const double REVERSE_MOTOR_POWER       = DRIVE_MAX_SAFE_POWER * 1.0;    // The speed to drive backwards at.
+    const double REVERSE_MOTOR_POWER       = DRIVE_MAX_SAFE_POWER * 0.50;    // The speed to drive backwards at.
     const double REVERSE_DISTANCE          = 5.5;                           // The distance to reverse in meters.
     const double REVERSE_TIMEOUT_PER_METER = 5.0;                           // Reverse state timeout in seconds for each meter reversed.
     const bool REVERSE_MAINTAIN_HEADING    = true;                          // Whether or not the rover should maintain heading while reversing.
@@ -412,6 +412,89 @@ namespace constants
     const unsigned int NAVIGATING_STUCK_CHECK_ATTEMPTS    = 3;        // Max number of failed checks of the rover's rotation before next attempt.
     const double NAVIGATING_STUCK_CHECK_ROT_THRESH        = 10.0;     // Minimum angular velocity required to consider the rover as actively rotating.
     const double NAVIGATING_STUCK_CHECK_VEL_THRESH        = 0.15;     // Minimum velocity required to consider the rover as actively moving.
+
+    // URC 2027 State Machine Redesign Constants (legacy constants kept until cutover).
+#ifdef AUTONOMY_ENABLE_STATE_INJECTION
+    const bool ENABLE_STATE_INJECTION = (AUTONOMY_ENABLE_STATE_INJECTION != 0);
+#else
+    const bool ENABLE_STATE_INJECTION = false;
+#endif
+    const double CAMERA_TO_FRONT_BUMPER_OFFSET_M          = 0.80;      // Measure against final rover CAD before merge.
+    const double CAMERA_TO_REAR_BUMPER_OFFSET_M           = 0.30;      // Measure against final rover CAD before merge.
+    const double NAVIGATING_REACHED_GOAL_RADIUS_NAV_M     = 2.0;
+    const double NAVIGATING_REACHED_GOAL_RADIUS_MARKER_M  = 1.5;
+    const double NAVIGATING_REACHED_GOAL_RADIUS_ASTRONAUT_M = 2.8;     // Inside URC <= 3.0 m rendezvous rule.
+    const double GEOPLANNER_MAX_SEARCH_TIME_S             = 10.0;
+    const double MACRO_REPLAN_CROSS_TRACK_M               = 5.0;
+    const double MACRO_REPLAN_STALL_TIME_S                = 3.0;
+    const double VERIFY_POSITION_TOLERANCE_M              = 2.5;
+    const double VERIFY_POSITION_SAMPLE_TIME_S            = 3.0;
+    const double VERIFY_CLOSE_IN_TIMEOUT_S                = 10.0;
+    const int MAX_VERIFY_RETRIES                          = 3;
+    const int MAX_CLIFF_RETRIES_PER_LEG                   = 3;
+    const int MAX_SCAN_CYCLES                             = 2;
+    const int MAX_APPROACH_CYCLES                         = 3;
+    const double GPS_WAIT_TIMEOUT_S                       = 10.0;
+    const double GPS_STALE_TIMEOUT_S                      = 2.0;
+    const double GPS_MAX_HEALTHY_2D_ACCURACY_M            = 5.0;
+    const double SCANNING_MARKER_YAW_RATE_DPS             = 15.0;
+    const double SCANNING_MARKER_TIMEOUT_S                = 28.0;
+    const double APPROACH_MARKER_STOP_DISTANCE_M          = 0.85;
+    const double APPROACH_MARKER_MAX_EFFORT               = 0.35;
+    const double APPROACH_MARKER_LOST_GIVE_UP_S           = 15.0;
+    const double VERIFY_MARKER_HOLD_TIME_S                = 3.0;
+    const double VERIFY_MARKER_MAX_BUMPER_DIST_M          = 0.95;
+    const double VERIFY_MARKER_LOST_BUFFER_S              = 2.0;
+    const double REVERSE_DISTANCE_ROUTE_M                 = 2.0;
+    const double REVERSE_DISTANCE_ASTRONAUT_M             = 1.5;
+    const double REVERSE_TIMEOUT_PER_HALF_METER_S         = 5.0;
+    const double STUCK_OBSTACLE_RADIUS_M                  = 2.0;
+    const double STUCK_OBSTACLE_DISTANCE_M                = 1.5;
+    const double STUCK_SAME_LOCATION_RADIUS_M             = 3.0;
+    const double STUCK_SAME_LOCATION_WINDOW_S             = 60.0;
+    const double STUCK_ALIGN_TOLERANCE_DEG                = 5.0;
+    const double STUCK_ALIGN_TIMEOUT_S                    = 5.0;
+    const int MAX_LEG_RETRIES                             = 3;
+    const double NONLOS_RETRY_BACKOFF_S                   = 5.0;
+    const double MISSION_TIME_BUDGET_S                    = 2400.0;
+    const double MISSION_TIME_WARN_REMAINING_S            = 300.0;
+    const double RTK_FIX_MAX_2D_ACCURACY_M                = 0.10;
+    const bool NAV_COMPASS_VALID_WHEN_STATIONARY          = false;
+    const double ASTRONAUT_GOAL_NAV_MASK_RADIUS_M         = 3.0;
+    const double DEFAULT_MAX_PITCH_SLOPE_DEG              = 20.0;
+    const double DEFAULT_MAX_ROLL_SLOPE_DEG               = 15.0;
+    const double DEFAULT_MAX_STEP_HEIGHT_M                = 0.25;
+    const double DEFAULT_MAX_TILT_STOP_DEG                = 30.0;
+    const double GESTURE_MIN_CONFIDENCE                   = 0.80;
+    const double STAY_SEPARATION_HYSTERESIS_M             = 20.5;
+    const double FETCH_BACKUP_DISTANCE_M                  = 0.6;
+    const double DROP_SETTLE_TIME_S                       = 0.5;
+    const double IDLE_DRIFT_STOP_M                        = 0.15;
+    const double DIFF_DRIVE_TRACK_WIDTH_M                 = 0.70;      // Measure final chassis track width before swerve migration.
+    const double DIFF_DRIVE_MAX_SPEED_MPS                 = 1.5;       // Measure final chassis top speed before swerve migration.
+    const double ASTRONAUT_STANDOFF_TARGET_MIN_M          = 2.0;
+    const double ASTRONAUT_STANDOFF_TARGET_MAX_M          = 2.5;
+    const double ASTRONAUT_STANDOFF_HARD_BRAKE_M          = 1.8;
+    const double COME_GNSS_BLIND_STOP_M                   = 4.0;
+    const double FOLLOW_MAX_EFFORT                        = 0.60;
+    const double FOLLOW_MIN_MOTION_M                      = 1.0;
+    const double FOLLOW_MIN_TRACKING_S                    = 3.0;
+    const int MAX_FETCH_ATTEMPTS                          = 3;
+    const double FETCH_ALIGN_TIMEOUT_S                    = 20.0;
+    const double FETCH_SERVO_KX                           = 0.002;
+    const double FETCH_SERVO_KY                           = 0.002;
+    const double FETCH_ALIGN_MAX_VEL_MPS                  = 0.25;
+    const double FETCH_ALIGN_TOLERANCE_MM                 = 20.0;
+    const float WINCH_LOWER_EFFORT                        = -0.50f;
+    const float WINCH_RAISE_EFFORT                        = 0.60f;
+    const float WINCH_MAX_DEPTH_M                         = 1.20f;
+    const double WINCH_STALL_TIMEOUT_S                    = 3.0;
+    const float GRIPPER_CLOSE_CURRENT_AMPS                = 1.5f;
+    const double DROP_CONFIRM_TIMEOUT_S                   = 4.0;
+    const double DROP_INJECT_TIMEOUT_S                    = 1.5;
+    const double LED_FLASH_HOLD_SECONDS                   = 3.0;
+    const double ZED_IMU_STALE_TIMEOUT_SEC                = 1.0;
+    const double IMU_OUTAGE_SPEED_CAP                     = 0.5;
     ///////////////////////////////////////////////////////////////////////////
 
     ///////////////////////////////////////////////////////////////////////////

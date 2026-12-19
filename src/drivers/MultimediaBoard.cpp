@@ -60,6 +60,8 @@ void MultimediaBoard::SendLightingState(MultimediaBoardLightingState eState)
     // Create new RoveCommPacket. Will be constructed in enum.
     rovecomm::RoveCommPacket<uint8_t> stCorePacket;
     rovecomm::RoveCommPacket<uint8_t> stTelemPacket;
+    bool bSendCore  = false;
+    bool bSendTelem = false;
 
     // Decide what lighting operation to execute.
     switch (eState)
@@ -74,13 +76,14 @@ void MultimediaBoard::SendLightingState(MultimediaBoardLightingState eState)
             stCorePacket.vData.emplace_back(0);
             stCorePacket.vData.emplace_back(0);
             stCorePacket.vData.emplace_back(0);
+            bSendCore = true;
             break;
         }
         case MultimediaBoardLightingState::eCustom:
         {
             // Use RoveComm to send old custom values previously set.
             this->SendRGB(m_stCustomRGBValues);
-            break;
+            return;
         }
         case MultimediaBoardLightingState::eTeleOp:
         {
@@ -95,6 +98,8 @@ void MultimediaBoard::SendLightingState(MultimediaBoardLightingState eState)
             stCorePacket.eDataType   = manifest::Core::COMMANDS.find("STATEDISPLAY")->second.DATA_TYPE;
             // Use RoveComm to send BLUE color state value.
             stCorePacket.vData.emplace_back(static_cast<uint8_t>(manifest::Core::DISPLAYSTATE::TELEOP));
+            bSendCore  = true;
+            bSendTelem = true;
             break;
         }
         case MultimediaBoardLightingState::eAutonomy:
@@ -110,6 +115,8 @@ void MultimediaBoard::SendLightingState(MultimediaBoardLightingState eState)
             stCorePacket.eDataType   = manifest::Core::COMMANDS.find("STATEDISPLAY")->second.DATA_TYPE;
             // Use RoveComm to send RED color state value.
             stCorePacket.vData.emplace_back(static_cast<uint8_t>(manifest::Core::DISPLAYSTATE::AUTONOMY));
+            bSendCore  = true;
+            bSendTelem = true;
             break;
         }
         case MultimediaBoardLightingState::eReachedGoal:
@@ -126,6 +133,8 @@ void MultimediaBoard::SendLightingState(MultimediaBoardLightingState eState)
             stCorePacket.vData.clear();
             // Use RoveComm to send flashing GREEN color state value.
             stCorePacket.vData.emplace_back(static_cast<uint8_t>(manifest::Core::DISPLAYSTATE::REACHED_GOAL));
+            bSendCore  = true;
+            bSendTelem = true;
             break;
         }
         default:
@@ -138,6 +147,7 @@ void MultimediaBoard::SendLightingState(MultimediaBoardLightingState eState)
             stCorePacket.vData.emplace_back(0);
             stCorePacket.vData.emplace_back(0);
             stCorePacket.vData.emplace_back(0);
+            bSendCore = true;
             break;
         }
     }
@@ -147,8 +157,14 @@ void MultimediaBoard::SendLightingState(MultimediaBoardLightingState eState)
     // Send multimedia board lighting state to board over RoveComm.
     if (network::g_pRoveCommUDPNode)
     {
-        network::g_pRoveCommUDPNode->SendUDPPacket(stCorePacket, cIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);
-        network::g_pRoveCommUDPNode->SendUDPPacket(stTelemPacket, cIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);
+        if (bSendCore)
+        {
+            network::g_pRoveCommUDPNode->SendUDPPacket(stCorePacket, cIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);
+        }
+        if (bSendTelem)
+        {
+            network::g_pRoveCommUDPNode->SendUDPPacket(stTelemPacket, "0.0.0.0", constants::ROVECOMM_OUTGOING_UDP_PORT);
+        }
     }
 }
 

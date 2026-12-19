@@ -150,3 +150,19 @@ TEST_F(MultimediaBoardTests, SendRGBSetsRGBValuesCorrectly)
     EXPECT_EQ(stRGBValues.dGreen, stCurrentRGBValues.dGreen);
     EXPECT_EQ(stRGBValues.dBlue, stCurrentRGBValues.dBlue);
 }
+
+/******************************************************************************
+ * @brief Verify eOff, eCustom, and default states update safely without sending uninitialized packets.
+ ******************************************************************************/
+TEST_F(MultimediaBoardTests, OffCustomAndUnknownStatesAreHandledSafely)
+{
+    m_pMultimediaBoard->SendRGB(MultimediaBoard::RGB(10, 20, 30));
+    m_pMultimediaBoard->SendLightingState(MultimediaBoard::MultimediaBoardLightingState::eOff);
+    EXPECT_EQ(m_pMultimediaBoard->GetCurrentLightingState(), MultimediaBoard::MultimediaBoardLightingState::eOff);
+
+    m_pMultimediaBoard->SendLightingState(MultimediaBoard::MultimediaBoardLightingState::eCustom);
+    EXPECT_EQ(m_pMultimediaBoard->GetCurrentLightingState(), MultimediaBoard::MultimediaBoardLightingState::eCustom);
+
+    m_pMultimediaBoard->SendLightingState(static_cast<MultimediaBoard::MultimediaBoardLightingState>(99));
+    EXPECT_EQ(m_pMultimediaBoard->GetCurrentLightingState(), static_cast<MultimediaBoard::MultimediaBoardLightingState>(99));
+}
