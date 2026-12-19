@@ -28,19 +28,22 @@
  ******************************************************************************/
 WaypointHandler::WaypointHandler()
 {
-    // Set RoveComm callbacks.
-    m_vRoveCommCallbacks.push_back(
-        network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::ADDPOSITIONLEG>([this](const auto& stPacket) { AddPositionLegCallback(stPacket); }));
-    m_vRoveCommCallbacks.push_back(
-        network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::ADDMARKERLEG>([this](const auto& stPacket) { AddMarkerLegCallback(stPacket); }));
-    m_vRoveCommCallbacks.push_back(
-        network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::ADDOBJECTLEG>([this](const auto& stPacket) { AddObjectLegCallback(stPacket); }));
-    m_vRoveCommCallbacks.push_back(
-        network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::ADDOBSTACLE>([this](const auto& stPacket) { AddObstacleCallback(stPacket); }));
-    m_vRoveCommCallbacks.push_back(
-        network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::CLEARWAYPOINTS>([this](const auto& stPacket) { ClearWaypointsCallback(stPacket); }));
-    m_vRoveCommCallbacks.push_back(
-        network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::CLEAROBSTACLES>([this](const auto& stPacket) { ClearObstaclesCallback(stPacket); }));
+    // Set RoveComm callbacks when UDP networking is active.
+    if (network::g_pRoveCommUDPNode != nullptr)
+    {
+        m_vRoveCommCallbacks.push_back(
+            network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::ADDPOSITIONLEG>([this](const auto& stPacket) { AddPositionLegCallback(stPacket); }));
+        m_vRoveCommCallbacks.push_back(
+            network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::ADDMARKERLEG>([this](const auto& stPacket) { AddMarkerLegCallback(stPacket); }));
+        m_vRoveCommCallbacks.push_back(
+            network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::ADDOBJECTLEG>([this](const auto& stPacket) { AddObjectLegCallback(stPacket); }));
+        m_vRoveCommCallbacks.push_back(
+            network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::ADDOBSTACLE>([this](const auto& stPacket) { AddObstacleCallback(stPacket); }));
+        m_vRoveCommCallbacks.push_back(
+            network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::CLEARWAYPOINTS>([this](const auto& stPacket) { ClearWaypointsCallback(stPacket); }));
+        m_vRoveCommCallbacks.push_back(
+            network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::CLEAROBSTACLES>([this](const auto& stPacket) { ClearObstaclesCallback(stPacket); }));
+    }
 }
 
 /******************************************************************************
@@ -825,60 +828,9 @@ void WaypointHandler::AddMarkerLegCallback(const rovecomm::RoveCommPacket<double
  ******************************************************************************/
 void WaypointHandler::AddObjectLegCallback(const rovecomm::RoveCommPacket<double>& stPacket)
 {
-    // Create instance variables.
-    geoops::WaypointType eWaypointType = geoops::WaypointType::eObjectWaypoint;
-    double dObjectID                   = stPacket.vData[2];
-    double dRadius                     = stPacket.vData[3];
-
-    // Parse the object ID from the RoveComm packet to a waypoint type.
-    if (dObjectID == static_cast<int>(manifest::Autonomy::AUTONOMYWAYPOINTTYPES::MALLET))
-    {
-        eWaypointType = geoops::WaypointType::eMalletWaypoint;
-    }
-    else if (dObjectID == static_cast<int>(manifest::Autonomy::AUTONOMYWAYPOINTTYPES::WATERBOTTLE))
-    {
-        eWaypointType = geoops::WaypointType::eWaterBottleWaypoint;
-    }
-    else if (dObjectID == static_cast<int>(manifest::Autonomy::AUTONOMYWAYPOINTTYPES::ROCKPICK))
-    {
-        eWaypointType = geoops::WaypointType::eRockPickWaypoint;
-    }
-    else
-    {
-        eWaypointType = geoops::WaypointType::eObjectWaypoint;
-    }
-
-    // Limit the radius to 0-40.
-    if (dRadius < 0)
-    {
-        // Submit logger message.
-        LOG_WARNING(logging::g_qSharedLogger, "Incoming Object Waypoint Data: Radius is less than 0, setting to 0.");
-        dRadius = 0;
-    }
-    else if (dRadius > 40)
-    {
-        // Submit logger message.
-        LOG_WARNING(logging::g_qSharedLogger, "Incoming Object Waypoint Data: Radius is greater than 40, setting to 40.");
-        dRadius = 40;
-    }
-
-    // Create new waypoint struct with data from the RoveComm packet.
-    geoops::Waypoint stObjectWaypoint(geoops::GPSCoordinate(stPacket.vData[0], stPacket.vData[1]), eWaypointType, dRadius);
-
-    // Acquire write lock for writing to waypoints vector.
-    std::unique_lock<std::shared_mutex> lkWaypointsLock(m_muWaypointsMutex);
-    // Queue waypoint.
-    m_vWaypointList.emplace_back(stObjectWaypoint);
-    // Unlock mutex.
-    lkWaypointsLock.unlock();
-
-    // Submit logger message.
-    LOG_NOTICE(logging::g_qSharedLogger,
-               "Incoming Object Waypoint Data: Added (lat: {}, lon: {}, id: {}, radius: {}) to WaypointHandler queue.",
-               stPacket.vData[0],
-               stPacket.vData[1],
-               dObjectID,
-               dRadius);
+    (void) stPacket;
+    // Deprecated in URC 2027 redesign (replaced by ADDASTRONAUTLEG).
+    LOG_WARNING(logging::g_qSharedLogger, "Incoming ADDOBJECTLEG (11004) packet ignored: deprecated in URC 2027 redesign.");
 }
 
 /******************************************************************************
@@ -911,12 +863,13 @@ void WaypointHandler::AddObstacleCallback(const rovecomm::RoveCommPacket<double>
     // Create new waypoint struct with data from the RoveComm packet.
     geoops::Waypoint stObstacleWaypoint(geoops::GPSCoordinate(stPacket.vData[0], stPacket.vData[1]), geoops::WaypointType::eObstacleWaypoint, dRadius);
 
-    // Acquire write lock for writing to waypoints vector.
-    std::unique_lock<std::shared_mutex> lkWaypointsLock(m_muWaypointsMutex);
-    // Queue waypoint.
+    // Acquire write lock for obstacles vector.
+    std::unique_lock<std::shared_mutex> lkObstaclesLock(m_muObstaclesMutex);
+    // Queue obstacle.
     m_vPermanentObstacles.emplace_back(stObstacleWaypoint);
+    const size_t siTotalObstacles = m_vPermanentObstacles.size();
     // Unlock mutex.
-    lkWaypointsLock.unlock();
+    lkObstaclesLock.unlock();
 
     // Submit logger message.
     LOG_NOTICE(logging::g_qSharedLogger,
@@ -924,7 +877,7 @@ void WaypointHandler::AddObstacleCallback(const rovecomm::RoveCommPacket<double>
                stPacket.vData[0],
                stPacket.vData[1],
                dRadius,
-               m_vPermanentObstacles.size());
+               siTotalObstacles);
 }
 
 /******************************************************************************
