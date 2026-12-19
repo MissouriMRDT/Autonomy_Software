@@ -22,6 +22,8 @@ docs/Doxygen/*
 !docs/Doxygen/resources
 # Also don't ignore the docs/Whitepapers directory.
 !docs/WhitePapers
+!docs/autonomy_binder
+!docs/state_machine_redesign
 
 # Data. Ignore optimized models, but push base model.
 data/models/zed/.*
