@@ -69,9 +69,10 @@ namespace pathplanners
             std::vector<geoops::Waypoint> PlanPath(LiDARHandler* pLiDARHandler,
                                                    const geoops::UTMCoordinate& stStart,
                                                    const geoops::UTMCoordinate& stEnd,
-                                                   double dSearchRadius         = 3.0,
-                                                   double dMaxSearchTimeSeconds = 120.0,
-                                                   double dCorridorPadding      = 100.0);
+                                                   double dSearchRadius                                   = 3.0,
+                                                   double dMaxSearchTimeSeconds                           = 120.0,
+                                                   double dCorridorPadding                                = 100.0,
+                                                   const std::vector<geoops::Waypoint>* pExplicitObstacles = nullptr);
 
             void ClearGeoCache();
             void UnloadLiDARTiles(double minX, double maxX, double minY, double maxY);
@@ -276,6 +277,7 @@ namespace pathplanners
 
             // Resource pointers and synchronization
             LiDARHandler* m_pLiDARHandler;    // Pointer to the LiDARHandler instance for fetching geospatial data point clouds.
+            const std::vector<geoops::Waypoint>* m_pExplicitObstacles = nullptr;    // Optional caller-supplied obstacles (overrides global WaypointHandler).
             std::mutex m_muPathGenMutex;      // Mutex to protect concurrent path planning operations.
 
             // Costmap Grid positional state
