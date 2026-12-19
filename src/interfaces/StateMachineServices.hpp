@@ -285,8 +285,16 @@ namespace statemachine::v2
     class IStateFactory
     {
         public:
-            virtual ~IStateFactory()                               = default;
-            virtual std::shared_ptr<StateBase> Create(States eSt)  = 0;
+            struct RecoveryContext
+            {
+                    States eParentState       = States::eNavigating;
+                    bool bOwnedByStuck        = false;
+                    int nLocationEpisodeCount = 0;
+            };
+
+            virtual ~IStateFactory()                                      = default;
+            virtual void SetRecoveryContext(const RecoveryContext& stCtx) { (void) stCtx; }
+            virtual std::shared_ptr<StateBase> Create(States eSt)         = 0;
     };
 }    // namespace statemachine::v2
 
