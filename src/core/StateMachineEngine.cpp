@@ -314,11 +314,19 @@ namespace statemachine::v2
 
         if (eEvent == Event::eTiltLimitExceeded)
         {
-            if (eCurrent == States::eIdle || eCurrent == States::eReversing || !m_pCurrentState->CanSuspendForFault(Event::eTiltLimitExceeded))
+            if (eCurrent == States::eIdle || eCurrent == States::eReversing)
             {
                 return;
             }
             m_rDrive.Stop();
+            if (!m_pCurrentState->CanSuspendForFault(Event::eTiltLimitExceeded))
+            {
+                if (IsAstronautContextActive())
+                {
+                    m_rAutohead.StartSafeStow();
+                }
+                return;
+            }
             if (m_stLegRetries.nCliffRetries < constants::MAX_CLIFF_RETRIES_PER_LEG)
             {
                 ++m_stLegRetries.nCliffRetries;
@@ -694,9 +702,13 @@ namespace statemachine::v2
     void StateMachineEngine::TransitionPush(States eNextState, Event eFault)
     {
         (void) eFault;
+        const States eParentState    = (m_pCurrentState != nullptr) ? m_pCurrentState->GetState() : States::eNavigating;
+        const bool bOwnedByStuck     = (eParentState == States::eStuck);
+        const States eContextParent  = IsAstronautContextActive() ? States::eAstronautAssistance : eParentState;
         m_pCurrentState->Pause();
         m_vStack.push_back({m_pCurrentState, m_rWaypoints.GetActiveGoalKey(), m_rWaypoints.GetObstacleRevision()});
         ++m_ullStateEpoch;
+        m_rFactory.SetRecoveryContext({eContextParent, bOwnedByStuck, m_stStuckEpisode.nConsecutiveCount});
         m_pCurrentState = m_rFactory.Create(eNextState);
         if (m_pCurrentState != nullptr)
         {
@@ -712,7 +724,17 @@ namespace statemachine::v2
         {
             m_pCurrentState->Exit();
         }
+        States eContextParent = States::eNavigating;
+        if (IsAstronautContextActive())
+        {
+            eContextParent = States::eAstronautAssistance;
+        }
+        else if (!m_vStack.empty() && m_vStack.back().pState != nullptr)
+        {
+            eContextParent = m_vStack.back().pState->GetState();
+        }
         ++m_ullStateEpoch;
+        m_rFactory.SetRecoveryContext({eContextParent, false, m_stStuckEpisode.nConsecutiveCount});
         m_pCurrentState = m_rFactory.Create(eNextState);
         if (m_pCurrentState != nullptr)
         {
