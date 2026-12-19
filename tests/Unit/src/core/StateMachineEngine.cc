@@ -16,7 +16,7 @@
 /// \endcond
 
 using namespace statemachine::v2;
-using namespace statemachine::v2::testing;
+using namespace statemachine::v2::fakes;
 
 namespace sm_engine_test
 {

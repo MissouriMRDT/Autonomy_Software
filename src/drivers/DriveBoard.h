@@ -75,6 +75,7 @@ class DriveBoard
         /////////////////////////////////////////
 
         diffdrive::DrivePowers m_stDrivePowers;                // Struct used to store the left and right drive powers of the robot.
+        mutable std::shared_mutex m_muDrivePowersMutex;        // Mutex guarding m_stDrivePowers across threads.
         std::unique_ptr<controllers::PIDController> m_pPID;    // The PID controller used for drive towards a heading.
         float m_fDriveEffortMultiplier;                        // The current drive effort multiplier. This is adjusted over RoveComm.
         mutable std::shared_mutex m_muDriveEffortMutex;        // Mutex used for changing the drive efforts.

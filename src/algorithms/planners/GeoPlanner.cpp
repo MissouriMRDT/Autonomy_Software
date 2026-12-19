@@ -118,7 +118,8 @@ namespace pathplanners
                                                        const geoops::UTMCoordinate& stEnd,
                                                        double dSearchRadius,
                                                        double dMaxSearchTimeSeconds,
-                                                       double dCorridorPadding)
+                                                       double dCorridorPadding,
+                                                       const std::vector<geoops::Waypoint>* pExplicitObstacles)
     {
         // Acquire a thread mutex lock to prevent concurrent path planning operations from corrupting internal state.
         std::lock_guard<std::mutex> lkPathLock(m_muPathGenMutex);
@@ -128,6 +129,12 @@ namespace pathplanners
         m_dSearchRadius         = dSearchRadius;
         m_dMaxSearchTimeSeconds = dMaxSearchTimeSeconds;
         m_dCorridorPadding      = dCorridorPadding;
+        m_pExplicitObstacles    = pExplicitObstacles;
+        struct ExplicitObstaclesGuard
+        {
+                const std::vector<geoops::Waypoint>** ppPtr;
+                ~ExplicitObstaclesGuard() { *ppPtr = nullptr; }
+        } stObstaclesGuard{&m_pExplicitObstacles};
 
         LOG_NOTICE(logging::g_qSharedLogger,
                    "Starting GeoPlanner path planning from ({:.2f}, {:.2f}) to ({:.2f}, {:.2f}) with algorithmic beta: {}, minimum score threshold: {}.",
@@ -356,8 +363,9 @@ namespace pathplanners
         // Dilate the existing valid cells to bridge structural void gaps in sparse clouds.
         this->FillGridHoles();
 
-        // Overlay dynamic obstacles from the WaypointHandler to ensure stuck state and object detection block paths dynamically in memory.
-        std::vector<geoops::Waypoint> vObstacles = globals::g_pWaypointHandler->GetAllObstacles();
+        // Overlay explicit obstacles when supplied; otherwise fall back to global WaypointHandler (legacy path).
+        std::vector<geoops::Waypoint> vObstacles =
+            (m_pExplicitObstacles != nullptr) ? *m_pExplicitObstacles : globals::g_pWaypointHandler->GetAllObstacles();
 
         // Loop through the obstacles.
         for (const geoops::Waypoint& stObstacle : vObstacles)

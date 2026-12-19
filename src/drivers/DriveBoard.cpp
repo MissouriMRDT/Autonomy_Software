@@ -211,7 +211,8 @@ void DriveBoard::SendDrive(const diffdrive::DrivePowers& stDrivePowers, const bo
 
     // -------------------------------------------------------------------------
     // If the min and max drive effort have been set to 0, then just send zero powers.
-    // Limit the power to max and min effort defined in constants (Slope Safety).
+    // Limit power, store under lock, and serialize UDP send so Stop() cannot be reordered behind SendDrive().
+    std::unique_lock<std::shared_mutex> lkPowersLock(m_muDrivePowersMutex);
     m_stDrivePowers.dLeftDrivePower  = std::clamp(float(dLeftSpeed), constants::DRIVE_MIN_POWER, constants::DRIVE_MAX_POWER);
     m_stDrivePowers.dRightDrivePower = std::clamp(float(dRightSpeed), constants::DRIVE_MIN_POWER, constants::DRIVE_MAX_POWER);
 
@@ -245,7 +246,8 @@ void DriveBoard::SendDrive(const diffdrive::DrivePowers& stDrivePowers, const bo
  ******************************************************************************/
 void DriveBoard::SendStop()
 {
-    // Update member variables with new target speeds.
+    // Serialize state update and UDP send against SendDrive().
+    std::unique_lock<std::shared_mutex> lkPowersLock(m_muDrivePowersMutex);
     m_stDrivePowers.dLeftDrivePower  = 0.0;
     m_stDrivePowers.dRightDrivePower = 0.0;
 
@@ -254,8 +256,8 @@ void DriveBoard::SendStop()
     stPacket.unDataId    = manifest::Core::COMMANDS.find("DRIVELEFTRIGHT")->second.DATA_ID;
     stPacket.unDataCount = manifest::Core::COMMANDS.find("DRIVELEFTRIGHT")->second.DATA_COUNT;
     stPacket.eDataType   = manifest::Core::COMMANDS.find("DRIVELEFTRIGHT")->second.DATA_TYPE;
-    stPacket.vData.emplace_back(m_stDrivePowers.dLeftDrivePower);
-    stPacket.vData.emplace_back(m_stDrivePowers.dRightDrivePower);
+    stPacket.vData.emplace_back(0.0f);
+    stPacket.vData.emplace_back(0.0f);
     // Check if we should send packets to the SIM or board.
     const char* cIPAddress = constants::MODE_SIM ? constants::SIM_IP_ADDRESS.c_str() : manifest::Core::IP_ADDRESS.IP_STR.c_str();
     // Send drive command over RoveComm to drive board.
@@ -279,8 +281,17 @@ void DriveBoard::SendStop()
  ******************************************************************************/
 float DriveBoard::VariableDriveEffort()
 {
+    if (globals::g_pCameraHandler == nullptr)
+    {
+        return 1.0f;
+    }
+
     // Get pointer to camera.
     std::shared_ptr<ZEDCamera> ExampleZEDCam1 = globals::g_pCameraHandler->GetZED(CameraHandler::ZEDCamName::eHeadMainCam);
+    if (ExampleZEDCam1 == nullptr)
+    {
+        return 1.0f;
+    }
     // Declare data structures to store data in.
     sl::SensorsData slSensorData;
 
@@ -345,7 +356,8 @@ void DriveBoard::SetMaxDriveEffort(const float fMaxDriveEffortMultiplier)
  ******************************************************************************/
 diffdrive::DrivePowers DriveBoard::GetDrivePowers() const
 {
-    // Return the current drive powers.
+    // Return the current drive powers safely.
+    std::shared_lock<std::shared_mutex> lkPowersLock(m_muDrivePowersMutex);
     return m_stDrivePowers;
 }
 

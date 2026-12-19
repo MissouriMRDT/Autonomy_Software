@@ -17,7 +17,7 @@
 
 /// \endcond
 
-namespace statemachine::v2::testing
+namespace statemachine::v2::fakes
 {
     class FakeClock final : public IClock
     {
@@ -326,6 +326,6 @@ namespace statemachine::v2::testing
             }
             std::optional<geoops::GPSCoordinate> GetAstronautGPS() const override { return optAstronautGps; }
     };
-}    // namespace statemachine::v2::testing
+}    // namespace statemachine::v2::fakes
 
 #endif
