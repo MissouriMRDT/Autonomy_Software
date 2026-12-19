@@ -450,6 +450,7 @@ namespace statemachine::v2
         if (m_pCurrentState != nullptr)
         {
             m_pCurrentState->Enter();
+            m_rLighting.SetLighting(MultimediaBoard::MultimediaBoardLightingState::eOff);
             m_rLighting.PublishState(States::eIdle);
         }
         SyncPublishedAtomics();
@@ -482,6 +483,7 @@ namespace statemachine::v2
         if (m_pCurrentState != nullptr)
         {
             m_pCurrentState->Enter();
+            m_rLighting.SetLighting(MultimediaBoard::MultimediaBoardLightingState::eOff);
             m_rLighting.PublishState(States::eIdle);
         }
         SyncPublishedAtomics();

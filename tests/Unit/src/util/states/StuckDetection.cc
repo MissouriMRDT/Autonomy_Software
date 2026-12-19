@@ -13,16 +13,16 @@
 
 /// \endcond
 
-namespace
+namespace stuck_detect_test
 {
-    class FakeClock final : public statemachine::v2::IClock
+    class StuckFakeClock final : public statemachine::v2::IClock
     {
         public:
             double dNowS = 0.0;
             double NowSeconds() const override { return dNowS; }
             void Advance(double dDeltaS) { dNowS += dDeltaS; }
     };
-}    // namespace
+}    // namespace stuck_detect_test
 
 class StuckDetectionTest : public TestingBase<StuckDetectionTest>
 {
@@ -33,7 +33,7 @@ class StuckDetectionTest : public TestingBase<StuckDetectionTest>
 
 TEST_F(StuckDetectionTest, TriggersOnlyAfterElapsedClockIntervals)
 {
-    FakeClock stClock;
+    stuck_detect_test::StuckFakeClock stClock;
     statemachine::TimeIntervalBasedStuckDetector stDetector(2.0, 3.0, &stClock);
 
     // Count increments strictly when elapsed > 3.0 s; triggers when count > 2.0 (3rd increment).
@@ -51,7 +51,7 @@ TEST_F(StuckDetectionTest, TriggersOnlyAfterElapsedClockIntervals)
 
 TEST_F(StuckDetectionTest, ResetRebasesClockTimestamp)
 {
-    FakeClock stClock;
+    stuck_detect_test::StuckFakeClock stClock;
     statemachine::TimeIntervalBasedStuckDetector stDetector(1.0, 2.0, &stClock);
 
     stClock.Advance(2.5);
@@ -70,7 +70,7 @@ TEST_F(StuckDetectionTest, ResetRebasesClockTimestamp)
 
 TEST_F(StuckDetectionTest, MotionClearsStuckCounter)
 {
-    FakeClock stClock;
+    stuck_detect_test::StuckFakeClock stClock;
     statemachine::TimeIntervalBasedStuckDetector stDetector(1.0, 2.0, &stClock);
 
     stClock.Advance(2.5);
@@ -83,7 +83,7 @@ TEST_F(StuckDetectionTest, MotionClearsStuckCounter)
 
 TEST_F(StuckDetectionTest, CopyAssignmentRemainsValidForLegacyStates)
 {
-    FakeClock stClock;
+    stuck_detect_test::StuckFakeClock stClock;
     statemachine::TimeIntervalBasedStuckDetector stDetector;
     stDetector = statemachine::TimeIntervalBasedStuckDetector(0.0, 1.0, &stClock);
 
