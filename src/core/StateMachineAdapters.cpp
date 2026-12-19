@@ -1,0 +1,314 @@
+/******************************************************************************
+ * @brief Implements statemachine::v2 production service adapters.
+ *
+ * @file StateMachineAdapters.cpp
+ * @copyright Copyright Mars Rover Design Team 2026 - All Rights Reserved
+ ******************************************************************************/
+
+#include "StateMachineAdapters.h"
+#include "../AutonomyConstants.h"
+#include "../AutonomyLogging.h"
+
+/// \cond
+#include <RoveComm/RoveCommManifest.h>
+#include <cctype>
+#include <chrono>
+#include <cmath>
+#include <limits>
+#include <opencv2/imgcodecs.hpp>
+
+/// \endcond
+
+namespace statemachine::v2
+{
+    PerceptionServiceAdapter::PerceptionServiceAdapter(TagDetectionHandler* pTagHandler, CameraHandler* pCameraHandler)
+        : m_pTagHandler(pTagHandler),
+          m_pCameraHandler(pCameraHandler)
+    {
+    }
+
+    PerceptionServiceAdapter::~PerceptionServiceAdapter()
+    {
+        // Wait briefly for any in-flight heap-backed requests so worker threads cannot touch freed buffers.
+        for (TagSnapshotSlot* pSlot : {&m_stFrontSlot, &m_stRearSlot})
+        {
+            std::lock_guard<std::mutex> lk(pSlot->mu);
+            if (pSlot->fuPending.valid())
+            {
+                (void) pSlot->fuPending.wait_for(std::chrono::milliseconds(50));
+            }
+        }
+    }
+
+    std::string PerceptionServiceAdapter::SanitizeOverlayTag(const std::string& szTag)
+    {
+        std::string szClean;
+        szClean.reserve(szTag.size());
+        for (const char ch : szTag)
+        {
+            if (std::isalnum(static_cast<unsigned char>(ch)) || ch == '_' || ch == '-')
+            {
+                szClean.push_back(ch);
+            }
+        }
+        return szClean.empty() ? "snapshot" : szClean;
+    }
+
+    IPerceptionService::MarkerDetection PerceptionServiceAdapter::FindBestInSlot(const std::shared_ptr<TagDetector>& pDetector,
+                                                                                 TagSnapshotSlot& rSlot,
+                                                                                 int nTagId,
+                                                                                 bool bFromRearCam)
+    {
+        MarkerDetection stBest;
+        if (pDetector == nullptr || !pDetector->GetIsReady())
+        {
+            return stBest;
+        }
+
+        std::vector<tagdetectutils::ArucoTag> vTags;
+        {
+            std::lock_guard<std::mutex> lk(rSlot.mu);
+            if (rSlot.fuPending.valid() && rSlot.fuPending.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready)
+            {
+                if (rSlot.fuPending.get() && rSlot.pPendingBuf != nullptr)
+                {
+                    rSlot.vLatest = std::move(*rSlot.pPendingBuf);
+                }
+                rSlot.pPendingBuf.reset();
+            }
+            if (!rSlot.fuPending.valid())
+            {
+                rSlot.pPendingBuf = std::make_shared<std::vector<tagdetectutils::ArucoTag>>();
+                rSlot.fuPending   = pDetector->RequestDetectedArucoTags(*rSlot.pPendingBuf);
+            }
+            vTags = rSlot.vLatest;
+        }
+
+        double dBestDist = std::numeric_limits<double>::max();
+        for (const auto& stTag : vTags)
+        {
+            const bool bIdMatch = (nTagId < 0) || (stTag.nID == nTagId);
+            if (!bIdMatch || !std::isfinite(stTag.dStraightLineDistance) || stTag.dStraightLineDistance <= 0.0)
+            {
+                continue;
+            }
+            if (stTag.dStraightLineDistance < dBestDist)
+            {
+                dBestDist                 = stTag.dStraightLineDistance;
+                stBest.bDetected          = true;
+                stBest.bFromRearCam       = bFromRearCam;
+                stBest.nTagId             = stTag.nID;
+                stBest.dCameraDistanceM   = stTag.dStraightLineDistance;
+                stBest.dYawOffsetDeg      = stTag.dYawAngle;
+                stBest.dConfidence        = stTag.dConfidence;
+                stBest.stGeolocatedPose   = stTag.stGeolocatedPosition.GetGPSCoordinate();
+                stBest.bHasGeolocatedPose = (stBest.stGeolocatedPose.dLatitude != 0.0 || stBest.stGeolocatedPose.dLongitude != 0.0);
+            }
+        }
+        return stBest;
+    }
+
+    IPerceptionService::MarkerDetection PerceptionServiceAdapter::GetBestTargetMarker(int nTagId) const
+    {
+        if (m_pTagHandler == nullptr)
+        {
+            return {};
+        }
+
+        const auto stFront = FindBestInSlot(m_pTagHandler->GetTagDetector(TagDetectionHandler::TagDetectors::eHeadMainCam), m_stFrontSlot, nTagId, false);
+        const auto stRear  = FindBestInSlot(m_pTagHandler->GetTagDetector(TagDetectionHandler::TagDetectors::eRearCam), m_stRearSlot, nTagId, true);
+
+        if (stFront.bDetected && stRear.bDetected)
+        {
+            return (stRear.dCameraDistanceM < stFront.dCameraDistanceM) ? stRear : stFront;
+        }
+        return stFront.bDetected ? stFront : stRear;
+    }
+
+    IPerceptionService::PersonDetection PerceptionServiceAdapter::GetAstronautDetection() const
+    {
+        // External Pose/Gesture project (YOLOv11n-pose) plugs in here when ready.
+        return {};
+    }
+
+    IPerceptionService::PickDetection PerceptionServiceAdapter::GetFrontPickDetection() const
+    {
+        // External rock-pick detector plugs in here when ready.
+        return {};
+    }
+
+    IPerceptionService::PickDetection PerceptionServiceAdapter::GetDownwardPickDetection() const
+    {
+        // External downward reticle detector plugs in here when ready.
+        return {};
+    }
+
+    bool PerceptionServiceAdapter::OpenDownwardCamera()
+    {
+        if (m_pCameraHandler == nullptr)
+        {
+            return false;
+        }
+        const auto pCam = m_pCameraHandler->GetBasicCam(CameraHandler::BasicCamName::eAutoheadDownwardCam);
+        if (pCam == nullptr)
+        {
+            return false;
+        }
+        m_bDownwardCameraOpen.store(true);
+        return true;
+    }
+
+    void PerceptionServiceAdapter::CloseDownwardCamera()
+    {
+        m_bDownwardCameraOpen.store(false);
+    }
+
+    void PerceptionServiceAdapter::SaveDetectionOverlay(const std::string& szTag)
+    {
+        if (m_pTagHandler == nullptr)
+        {
+            return;
+        }
+        cv::Mat cvFrame = m_pTagHandler->RequestDetectionOverlayFrame(TagDetectionHandler::TagDetectors::eHeadMainCam);
+        if (!cvFrame.empty())
+        {
+            const std::string szPath = "/tmp/autonomy_overlay_" + SanitizeOverlayTag(szTag) + ".png";
+            cv::imwrite(szPath, cvFrame);
+        }
+    }
+
+    AstronautCommsAdapter::AstronautCommsAdapter(rovecomm::RoveCommUDP* pUdpNode)
+        : m_pCallbackGuard(std::make_shared<CallbackGuard>())
+    {
+        m_pCallbackGuard->pOwner = this;
+        if (pUdpNode != nullptr)
+        {
+            const auto pGuard = m_pCallbackGuard;
+            pUdpNode->AddUDPCallback<uint8_t>(
+                [pGuard](const rovecomm::RoveCommPacket<uint8_t>& stPkt, const sockaddr_in&)
+                {
+                    std::lock_guard<std::mutex> lk(pGuard->mu);
+                    if (pGuard->pOwner != nullptr && !stPkt.vData.empty())
+                    {
+                        pGuard->pOwner->EnqueueCommand(stPkt.vData[0]);
+                    }
+                },
+                sm_packets::CMD_ASTRONAUT_COMMAND);
+            pUdpNode->AddUDPCallback<double>(
+                [pGuard](const rovecomm::RoveCommPacket<double>& stPkt, const sockaddr_in&)
+                {
+                    std::lock_guard<std::mutex> lk(pGuard->mu);
+                    if (pGuard->pOwner != nullptr && stPkt.vData.size() >= 2 && std::isfinite(stPkt.vData[0]) && std::isfinite(stPkt.vData[1]))
+                    {
+                        const double dAlt = (stPkt.vData.size() >= 3 && std::isfinite(stPkt.vData[2])) ? stPkt.vData[2] : 0.0;
+                        pGuard->pOwner->UpdateAstronautGPS(geoops::GPSCoordinate(stPkt.vData[0], stPkt.vData[1], dAlt));
+                    }
+                },
+                sm_packets::TELEM_ASTRONAUT_GPS);
+        }
+    }
+
+    AstronautCommsAdapter::~AstronautCommsAdapter()
+    {
+        std::lock_guard<std::mutex> lk(m_pCallbackGuard->mu);
+        m_pCallbackGuard->pOwner = nullptr;
+    }
+
+    std::optional<uint8_t> AstronautCommsAdapter::PollAstronautCommand()
+    {
+        std::lock_guard<std::mutex> lkComms(m_muComms);
+        if (m_qCommands.empty())
+        {
+            return std::nullopt;
+        }
+        const uint8_t unCmd = m_qCommands.front();
+        m_qCommands.pop_front();
+        return unCmd;
+    }
+
+    std::optional<geoops::GPSCoordinate> AstronautCommsAdapter::GetAstronautGPS() const
+    {
+        std::lock_guard<std::mutex> lkComms(m_muComms);
+        return m_optAstronautGps;
+    }
+
+    void AstronautCommsAdapter::EnqueueCommand(uint8_t unCmd)
+    {
+        std::lock_guard<std::mutex> lkComms(m_muComms);
+        if (m_qCommands.size() >= MAX_COMMAND_QUEUE_SIZE)
+        {
+            m_qCommands.pop_front();
+        }
+        m_qCommands.push_back(unCmd);
+    }
+
+    void AstronautCommsAdapter::UpdateAstronautGPS(const geoops::GPSCoordinate& stCoord)
+    {
+        std::lock_guard<std::mutex> lkComms(m_muComms);
+        m_optAstronautGps = stCoord;
+    }
+
+    void AstronautCommsAdapter::ClearAstronautGPS()
+    {
+        std::lock_guard<std::mutex> lkComms(m_muComms);
+        m_optAstronautGps.reset();
+    }
+
+    LightingAndTelemetryAdapter::LightingAndTelemetryAdapter(MultimediaBoard* pMultimediaBoard, rovecomm::RoveCommUDP* pUdpNode)
+        : m_pMultimediaBoard(pMultimediaBoard),
+          m_pUdpNode(pUdpNode)
+    {
+    }
+
+    void LightingAndTelemetryAdapter::SetLighting(MultimediaBoard::MultimediaBoardLightingState eState)
+    {
+        if (m_pMultimediaBoard != nullptr)
+        {
+            m_pMultimediaBoard->SendLightingState(eState);
+        }
+    }
+
+    void LightingAndTelemetryAdapter::PublishState(States eState)
+    {
+        if (m_pUdpNode == nullptr)
+        {
+            return;
+        }
+        const auto itEntry = manifest::Autonomy::TELEMETRY.find("CURRENTSTATE");
+        if (itEntry == manifest::Autonomy::TELEMETRY.end())
+        {
+            return;
+        }
+        rovecomm::RoveCommPacket<uint8_t> stPacket;
+        stPacket.unDataId    = itEntry->second.DATA_ID;
+        stPacket.unDataCount = itEntry->second.DATA_COUNT;
+        stPacket.eDataType   = itEntry->second.DATA_TYPE;
+        stPacket.vData.emplace_back(static_cast<uint8_t>(eState));
+        m_pUdpNode->SendUDPPacket(stPacket, "0.0.0.0", constants::ROVECOMM_OUTGOING_UDP_PORT);
+    }
+
+    void LightingAndTelemetryAdapter::SendPairPacket(uint16_t unDataId, uint8_t unSubState, uint8_t unStatusFlag)
+    {
+        if (m_pUdpNode == nullptr)
+        {
+            return;
+        }
+        rovecomm::RoveCommPacket<uint8_t> stPacket;
+        stPacket.unDataId    = unDataId;
+        stPacket.unDataCount = 2;
+        stPacket.eDataType   = manifest::DataTypes::UINT8_T;
+        stPacket.vData.emplace_back(unSubState);
+        stPacket.vData.emplace_back(unStatusFlag);
+        m_pUdpNode->SendUDPPacket(stPacket, "0.0.0.0", constants::ROVECOMM_OUTGOING_UDP_PORT);
+    }
+
+    void LightingAndTelemetryAdapter::PublishAstronautSubState(uint8_t unSubState, uint8_t unStatusFlag)
+    {
+        SendPairPacket(sm_packets::TELEM_ASTRONAUT_SUBSTATE, unSubState, unStatusFlag);
+    }
+
+    void LightingAndTelemetryAdapter::PublishAstronautFeedback(uint8_t unSubState, uint8_t unStatusFlag)
+    {
+        SendPairPacket(sm_packets::TELEM_ASTRONAUT_FEEDBACK, unSubState, unStatusFlag);
+    }
+}    // namespace statemachine::v2

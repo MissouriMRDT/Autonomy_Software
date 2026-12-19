@@ -57,7 +57,7 @@ class CameraHandler
         enum class BasicCamName    // Enum for different basic cameras.
         {
             BASICCAM_START,
-            // eExampleBasicCam,   // Uncomment and change name if basic cam needed.
+            eAutoheadDownwardCam,
             BASICCAM_END
         };
 

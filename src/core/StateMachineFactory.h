@@ -36,6 +36,7 @@ namespace statemachine::v2
 
             void SetRecoveryContext(const IStateFactory::RecoveryContext& stCtx) override;
             void SetRecoveryContext(States eParentState, bool bOwnedByStuck, int nLocationEpisodeCount);
+            void SetLegRetryContext(LegRetryContext& rLegRetries);
             std::shared_ptr<StateBase> Create(States eState) override;
 
         private:
@@ -50,7 +51,7 @@ namespace statemachine::v2
             IAstronautCommsService& m_rComms;
             IClock& m_rClock;
             IEventDispatcher& m_rDispatcher;
-            LegRetryContext& m_rLegRetries;
+            LegRetryContext* m_pLegRetries;
 
             States m_eParentState       = States::eNavigating;
             bool m_bOwnedByStuck        = false;
