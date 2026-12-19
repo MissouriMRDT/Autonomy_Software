@@ -42,8 +42,13 @@ namespace statemachine::v2
           m_rComms(rComms),
           m_rClock(rClock),
           m_rDispatcher(rDispatcher),
-          m_rLegRetries(rLegRetries)
+          m_pLegRetries(&rLegRetries)
     {
+    }
+
+    void StateMachineFactory::SetLegRetryContext(LegRetryContext& rLegRetries)
+    {
+        m_pLegRetries = &rLegRetries;
     }
 
     void StateMachineFactory::SetRecoveryContext(const IStateFactory::RecoveryContext& stCtx)
@@ -73,7 +78,7 @@ namespace statemachine::v2
                                                          m_rClock,
                                                          m_rDispatcher,
                                                          m_rLighting,
-                                                         m_rLegRetries);
+                                                         *m_pLegRetries);
             case States::eScanningForMarker:
                 return std::make_shared<ScanningForMarkerState>(m_rWaypoints,
                                                                 m_rPose,
@@ -82,7 +87,7 @@ namespace statemachine::v2
                                                                 m_rSafety,
                                                                 m_rClock,
                                                                 m_rDispatcher,
-                                                                m_rLegRetries);
+                                                                *m_pLegRetries);
             case States::eApproachingMarker:
                 return std::make_shared<ApproachingMarkerState>(m_rWaypoints,
                                                                 m_rPose,
@@ -91,7 +96,7 @@ namespace statemachine::v2
                                                                 m_rSafety,
                                                                 m_rClock,
                                                                 m_rDispatcher,
-                                                                m_rLegRetries);
+                                                                *m_pLegRetries);
             case States::eVerifyingMarker:
                 return std::make_shared<VerifyingMarkerState>(m_rWaypoints,
                                                               m_rPerception,
@@ -100,7 +105,7 @@ namespace statemachine::v2
                                                               m_rLighting,
                                                               m_rClock,
                                                               m_rDispatcher,
-                                                              m_rLegRetries);
+                                                              *m_pLegRetries);
             case States::eVerifyingPosition:
                 return std::make_shared<VerifyingPositionState>(m_rWaypoints,
                                                                 m_rPose,
@@ -109,7 +114,7 @@ namespace statemachine::v2
                                                                 m_rLighting,
                                                                 m_rClock,
                                                                 m_rDispatcher,
-                                                                m_rLegRetries);
+                                                                *m_pLegRetries);
             case States::eReversing:
             {
                 const States eParent    = m_eParentState;

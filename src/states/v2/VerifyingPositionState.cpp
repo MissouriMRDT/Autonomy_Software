@@ -223,6 +223,8 @@ namespace statemachine::v2
                 ++m_rLegRetries.nVerifyRetries;
                 if (m_rLegRetries.nVerifyRetries < constants::MAX_VERIFY_RETRIES)
                 {
+                    m_rLegRetries.nScanCycles     = 0;
+                    m_rLegRetries.nApproachCycles = 0;
                     return States::eNavigating;
                 }
                 m_rWaypoints.PopNextWaypoint();
