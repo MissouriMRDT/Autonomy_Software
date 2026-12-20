@@ -25,3 +25,18 @@ Remember to update this README file whenever new test files are added to the dir
 Regularly run the tests to identify and address any potential issues or bugs, ensuring the overall quality and reliability of the Rover project.
 
 Happy testing and maintaining code quality!
+
+
+## State Machine v2 End-to-End Integration Suites
+
+Built with `-DBUILD_TESTS_MODE=ON` and executed via:
+```bash
+ctest --test-dir build-tests --output-on-failure -L iTest
+```
+
+| File | CTest Target | Purpose |
+| :--- | :--- | :--- |
+| `src/StateMachineWorkflowFixture.hpp` | *(shared header)* | Wires real `StateMachineEngine`, `StateMachineFactory`, and all 9 `statemachine::v2` states over `tests/Unit/src/fakes/StateMachineFakes.hpp`. |
+| `src/MissionWorkflow.cc` | `ITest_MissionWorkflow` | Full tag leg (`Idle -> Nav -> Scan -> Approach -> Verify -> Idle`), scan-timeout fallback to `VerifyingPosition`, multi-leg `-99`/tag/nav `LegRetryContext` reset, and `VerifyingPosition` retry cycle reset. |
+| `src/RecoveryAndAbortWorkflow.cc` | `ITest_RecoveryAndAbortWorkflow` | Mid-navigate abort/resume, goal-change stack invalidation, `eStuck -> eReversing -> eUnstuck` escalation, cliff reverse obstacle + replan, Non-LOS backoff/skip, and astronaut mid-winch abort + stow-gated resume. |
+| `src/AstronautAndInjectionWorkflow.cc` | `ITest_AstronautAndInjectionWorkflow` | Full 13-substate astronaut mission (`Follow -> Stay -> Fetch -> Come -> Give -> next nav`), dropped-pick recovery during `Come!`, astronaut stuck isolation (no global obstacle), and state/sub-state injection. |
