@@ -83,21 +83,9 @@ TEST_F(MissionWorkflowTest, TagLegScanTimeoutFallsBackToVerifyPositionAndAccepts
     stH.Engine().EnqueueExternalEvent(Event::eStart);
     ASSERT_TRUE(stH.RunUntil([&]() { return stH.Engine().GetCurrentState() == States::eScanningForMarker; }, 5));
 
-    // Advance through MAX_SCAN_CYCLES * SCANNING_MARKER_TIMEOUT_S -> eVerifyingPosition.
-    for (int nCycle = 0; nCycle < constants::MAX_SCAN_CYCLES; ++nCycle)
-    {
-        stH.Tick(constants::SCANNING_MARKER_TIMEOUT_S + 0.1);
-        stH.Tick(0.1);
-        if (stH.Engine().GetCurrentState() == States::eVerifyingPosition)
-        {
-            break;
-        }
-        // If cycle looped back to eNavigating, let it arrive at eScanningForMarker again.
-        if (stH.Engine().GetCurrentState() == States::eNavigating)
-        {
-            ASSERT_TRUE(stH.RunUntil([&]() { return stH.Engine().GetCurrentState() == States::eScanningForMarker; }, 5));
-        }
-    }
+    // ScanningForMarkerState times out directly to eVerifyingPosition on cycle 0.
+    stH.Tick(constants::SCANNING_MARKER_TIMEOUT_S + 0.1);
+    stH.Tick(0.1);
     ASSERT_EQ(stH.Engine().GetCurrentState(), States::eVerifyingPosition);
 
     // Partial GPS (non-RTK) within 2.5 m accepts, flashes green, pops waypoint, and returns to eIdle.
@@ -121,8 +109,12 @@ TEST_F(MissionWorkflowTest, MultiLegContinuousNavThenTagThenPositionResetsLegRet
     ASSERT_TRUE(stH.RunUntil([&]() { return stH.Engine().GetCurrentState() == States::eScanningForMarker; }, 10));
     EXPECT_EQ(stH.stWaypoints.GetWaypointCount(), 2u);
 
-    // Dirty retry counters on Leg 2 and complete Leg 2 via tag verification.
-    stH.Engine().GetLegRetryContext().nVerifyRetries = 2;
+    // Dirty all 5 retry counters on Leg 2 and complete Leg 2 via tag verification.
+    stH.Engine().GetLegRetryContext().nVerifyRetries  = 2;
+    stH.Engine().GetLegRetryContext().nScanCycles     = 1;
+    stH.Engine().GetLegRetryContext().nApproachCycles = 2;
+    stH.Engine().GetLegRetryContext().nCliffRetries   = 2;
+    stH.Engine().GetLegRetryContext().nNonLosRetries  = 1;
     stH.stPerception.stMarker.bDetected              = true;
     stH.stPerception.stMarker.nTagId                 = 1;
     stH.stPerception.stMarker.dConfidence            = 0.95;
@@ -136,8 +128,12 @@ TEST_F(MissionWorkflowTest, MultiLegContinuousNavThenTagThenPositionResetsLegRet
     ASSERT_TRUE(stH.RunUntil([&]() { return stH.Engine().GetCurrentState() == States::eNavigating; }, 100, 0.1));
     EXPECT_EQ(stH.stWaypoints.GetWaypointCount(), 1u);
 
-    // Leg 3 starts with reset LegRetryContext (nVerifyRetries == 0).
+    // Leg 3 starts immediately with ALL LegRetryContext counters reset to 0.
     EXPECT_EQ(stH.Engine().GetLegRetryContext().nVerifyRetries, 0);
+    EXPECT_EQ(stH.Engine().GetLegRetryContext().nScanCycles, 0);
+    EXPECT_EQ(stH.Engine().GetLegRetryContext().nApproachCycles, 0);
+    EXPECT_EQ(stH.Engine().GetLegRetryContext().nCliffRetries, 0);
+    EXPECT_EQ(stH.Engine().GetLegRetryContext().nNonLosRetries, 0);
 
     // Leg 3 (normal nav waypoint) verifies position and completes to eIdle.
     ASSERT_TRUE(stH.RunUntil([&]() { return stH.Engine().GetCurrentState() == States::eVerifyingPosition; }, 5));

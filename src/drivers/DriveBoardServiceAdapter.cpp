@@ -59,6 +59,11 @@ namespace statemachine::v2
             m_rDriveBoard.SendStop();
             return;
         }
+        if (!std::isfinite(stTwist.dVxMps) || !std::isfinite(stTwist.dOmegaRadPerSec) || !std::isfinite(dMaxEffort))
+        {
+            m_rDriveBoard.SendStop();
+            return;
+        }
         const double dCappedMax = (dMaxEffort > 0.0) ? ApplyImuOutageCap(dMaxEffort) : 0.0;
         const double dHalfTrack = 0.5 * constants::DIFF_DRIVE_TRACK_WIDTH_M;
         // ROS REP-103: +vx forward, +omega CCW -> right wheel faster than left wheel.

@@ -193,6 +193,12 @@ namespace statemachine::v2
 
         // Single IMU-outage speed cap is enforced centrally by DriveBoardServiceAdapter.
         const auto stResult = m_rPathExecutor.Step(stPose, constants::NAVIGATING_MOTOR_POWER);
+        if (stResult.bReplanFailed)
+        {
+            m_rDrive.Stop();
+            m_rDispatcher.EnqueueEvent(Event::ePlanFailed);
+            return;
+        }
         if (!stResult.bHasPath)
         {
             return;

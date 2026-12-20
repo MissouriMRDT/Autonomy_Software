@@ -76,4 +76,16 @@ TEST_F(DriveBoardServiceAdapterTest, EnforcesSingleImuOutageSpeedCapWithoutDoubl
     const auto stZero = stBoard.GetDrivePowers();
     EXPECT_DOUBLE_EQ(stZero.dLeftDrivePower, 0.0);
     EXPECT_DOUBLE_EQ(stZero.dRightDrivePower, 0.0);
+
+    // Twist IMU-outage cap clamps proportionally to IMU_OUTAGE_SPEED_CAP.
+    stAdapter.DriveTwist({constants::DIFF_DRIVE_MAX_SPEED_MPS, 0.0, 0.0}, 1.0);
+    const auto stCappedTwist = stBoard.GetDrivePowers();
+    EXPECT_NEAR(stCappedTwist.dLeftDrivePower, constants::IMU_OUTAGE_SPEED_CAP, 0.05);
+    EXPECT_NEAR(stCappedTwist.dRightDrivePower, constants::IMU_OUTAGE_SPEED_CAP, 0.05);
+
+    // Non-finite twist forces Stop() rather than sending NaN to motors.
+    stAdapter.DriveTwist({std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0}, 1.0);
+    const auto stNanStop = stBoard.GetDrivePowers();
+    EXPECT_DOUBLE_EQ(stNanStop.dLeftDrivePower, 0.0);
+    EXPECT_DOUBLE_EQ(stNanStop.dRightDrivePower, 0.0);
 }

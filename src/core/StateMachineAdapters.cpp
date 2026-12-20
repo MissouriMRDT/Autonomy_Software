@@ -54,36 +54,12 @@ namespace statemachine::v2
         return szClean.empty() ? "snapshot" : szClean;
     }
 
-    IPerceptionService::MarkerDetection PerceptionServiceAdapter::FindBestInSlot(const std::shared_ptr<TagDetector>& pDetector,
-                                                                                 TagSnapshotSlot& rSlot,
-                                                                                 int nTagId,
-                                                                                 bool bFromRearCam)
+    IPerceptionService::MarkerDetection PerceptionServiceAdapter::SelectBestMarker(const std::vector<tagdetectutils::ArucoTag>& vTags,
+                                                                                   int nTagId,
+                                                                                   bool bFromRearCam,
+                                                                                   uint64_t ullFrameSeq)
     {
         MarkerDetection stBest;
-        if (pDetector == nullptr || !pDetector->GetIsReady())
-        {
-            return stBest;
-        }
-
-        std::vector<tagdetectutils::ArucoTag> vTags;
-        {
-            std::lock_guard<std::mutex> lk(rSlot.mu);
-            if (rSlot.fuPending.valid() && rSlot.fuPending.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready)
-            {
-                if (rSlot.fuPending.get() && rSlot.pPendingBuf != nullptr)
-                {
-                    rSlot.vLatest = std::move(*rSlot.pPendingBuf);
-                }
-                rSlot.pPendingBuf.reset();
-            }
-            if (!rSlot.fuPending.valid())
-            {
-                rSlot.pPendingBuf = std::make_shared<std::vector<tagdetectutils::ArucoTag>>();
-                rSlot.fuPending   = pDetector->RequestDetectedArucoTags(*rSlot.pPendingBuf);
-            }
-            vTags = rSlot.vLatest;
-        }
-
         double dBestDist = std::numeric_limits<double>::max();
         for (const auto& stTag : vTags)
         {
@@ -100,12 +76,50 @@ namespace statemachine::v2
                 stBest.nTagId             = stTag.nID;
                 stBest.dCameraDistanceM   = stTag.dStraightLineDistance;
                 stBest.dYawOffsetDeg      = stTag.dYawAngle;
-                stBest.dConfidence        = stTag.dConfidence;
+                // OpenCV ArUco detections do not populate dConfidence (Torch-only field).
+                stBest.dConfidence        = (stTag.eDetectionMethod == tagdetectutils::TagDetectionMethod::eOpenCV) ? 1.0 : stTag.dConfidence;
+                stBest.ullFrameSeq        = ullFrameSeq;
                 stBest.stGeolocatedPose   = stTag.stGeolocatedPosition.GetGPSCoordinate();
                 stBest.bHasGeolocatedPose = (stBest.stGeolocatedPose.dLatitude != 0.0 || stBest.stGeolocatedPose.dLongitude != 0.0);
             }
         }
         return stBest;
+    }
+
+    IPerceptionService::MarkerDetection PerceptionServiceAdapter::FindBestInSlot(const std::shared_ptr<TagDetector>& pDetector,
+                                                                                 TagSnapshotSlot& rSlot,
+                                                                                 std::atomic<uint64_t>& rSharedSeq,
+                                                                                 int nTagId,
+                                                                                 bool bFromRearCam)
+    {
+        if (pDetector == nullptr || !pDetector->GetIsReady())
+        {
+            return {};
+        }
+
+        std::vector<tagdetectutils::ArucoTag> vTags;
+        uint64_t ullFrameSeq = 0;
+        {
+            std::lock_guard<std::mutex> lk(rSlot.mu);
+            if (rSlot.fuPending.valid() && rSlot.fuPending.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready)
+            {
+                if (rSlot.fuPending.get() && rSlot.pPendingBuf != nullptr)
+                {
+                    rSlot.vLatest     = std::move(*rSlot.pPendingBuf);
+                    rSlot.ullFrameSeq = rSharedSeq.fetch_add(1, std::memory_order_relaxed) + 1;
+                }
+                rSlot.pPendingBuf.reset();
+            }
+            if (!rSlot.fuPending.valid())
+            {
+                rSlot.pPendingBuf = std::make_shared<std::vector<tagdetectutils::ArucoTag>>();
+                rSlot.fuPending   = pDetector->RequestDetectedArucoTags(*rSlot.pPendingBuf);
+            }
+            vTags       = rSlot.vLatest;
+            ullFrameSeq = rSlot.ullFrameSeq;
+        }
+
+        return SelectBestMarker(vTags, nTagId, bFromRearCam, ullFrameSeq);
     }
 
     IPerceptionService::MarkerDetection PerceptionServiceAdapter::GetBestTargetMarker(int nTagId) const
@@ -115,8 +129,10 @@ namespace statemachine::v2
             return {};
         }
 
-        const auto stFront = FindBestInSlot(m_pTagHandler->GetTagDetector(TagDetectionHandler::TagDetectors::eHeadMainCam), m_stFrontSlot, nTagId, false);
-        const auto stRear  = FindBestInSlot(m_pTagHandler->GetTagDetector(TagDetectionHandler::TagDetectors::eRearCam), m_stRearSlot, nTagId, true);
+        const auto stFront =
+            FindBestInSlot(m_pTagHandler->GetTagDetector(TagDetectionHandler::TagDetectors::eHeadMainCam), m_stFrontSlot, m_ullSharedFrameSeq, nTagId, false);
+        const auto stRear =
+            FindBestInSlot(m_pTagHandler->GetTagDetector(TagDetectionHandler::TagDetectors::eRearCam), m_stRearSlot, m_ullSharedFrameSeq, nTagId, true);
 
         if (stFront.bDetected && stRear.bDetected)
         {

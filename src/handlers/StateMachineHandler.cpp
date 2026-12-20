@@ -63,9 +63,13 @@ StateMachineHandler::StateMachineHandler()
                                   return;
                               }
                               std::lock_guard<std::mutex> lk(pGuard->mu);
-                              if (pGuard->pOwner != nullptr)
+                              if (pGuard->pOwner != nullptr && pGuard->pOwner->m_bEngineReady.load(std::memory_order_acquire))
                               {
                                   std::lock_guard<std::mutex> lkQ(pGuard->pOwner->m_muInjectQueue);
+                                  if (pGuard->pOwner->m_qInjectRequests.size() >= 16)
+                                  {
+                                      pGuard->pOwner->m_qInjectRequests.pop_front();
+                                  }
                                   pGuard->pOwner->m_qInjectRequests.push_back({false, stPacket.vData[0]});
                               }
                           }),
@@ -76,9 +80,13 @@ StateMachineHandler::StateMachineHandler()
                                               return;
                                           }
                                           std::lock_guard<std::mutex> lk(pGuard->mu);
-                                          if (pGuard->pOwner != nullptr)
+                                          if (pGuard->pOwner != nullptr && pGuard->pOwner->m_bEngineReady.load(std::memory_order_acquire))
                                           {
                                               std::lock_guard<std::mutex> lkQ(pGuard->pOwner->m_muInjectQueue);
+                                              if (pGuard->pOwner->m_qInjectRequests.size() >= 16)
+                                              {
+                                                  pGuard->pOwner->m_qInjectRequests.pop_front();
+                                              }
                                               pGuard->pOwner->m_qInjectRequests.push_back({true, stPacket.vData[0]});
                                           }
                                       }),
@@ -133,11 +141,12 @@ StateMachineHandler::StateMachineHandler()
             {
                 if (m_stImuSlot.fuPending.get() && m_stImuSlot.pBuf != nullptr)
                 {
+                    // LEFT_HANDED_Y_UP: X = pitch, Y = yaw, Z = roll (matches DriveBoard.cpp:306-308).
                     const auto vEuler              = m_stImuSlot.pBuf->imu.pose.getEulerAngles(false);
                     m_stImuSlot.stLatest.bFreshSample = true;
-                    m_stImuSlot.stLatest.dRollDeg     = vEuler.x;
+                    m_stImuSlot.stLatest.dPitchDeg    = vEuler.x;
                     m_stImuSlot.stLatest.dYawDeg      = vEuler.y;
-                    m_stImuSlot.stLatest.dPitchDeg    = vEuler.z;
+                    m_stImuSlot.stLatest.dRollDeg     = vEuler.z;
                     m_stImuSlot.stLatest.dTimestampSec = m_Clock.NowSeconds();
                 }
                 m_stImuSlot.pBuf.reset();

@@ -164,10 +164,16 @@ namespace statemachine::v2
             }
 
             const double dCurHeadingDeg = stPose.stPose.GetCompassHeading();
-            // Rear-camera target sits behind the rover (+180 deg) in travel-direction coordinates (DriveBoard.cpp:102-110).
-            const double dRearOffsetDeg    = stDet.bFromRearCam ? 180.0 : 0.0;
+            // Only add +180 deg when rear-cam yaw is camera-relative (non-geolocated); geolocated yaw is already rover-front-relative.
+            const double dRearOffsetDeg    = (stDet.bFromRearCam && !stDet.bHasGeolocatedPose) ? 180.0 : 0.0;
             const double dTargetHeadingDeg = numops::InputAngleModulus(dCurHeadingDeg + dRearOffsetDeg + stDet.dYawOffsetDeg, 0.0, 360.0);
             m_dLastHeadingDeg              = dTargetHeadingDeg;
+
+            if (m_rSafety.IsObstacleBlocked())
+            {
+                m_rDrive.Stop();
+                return;
+            }
 
             const double dRamp   = std::clamp(dBumperDistM / 2.0, 0.35, 1.0);
             const double dEffort = constants::APPROACH_MARKER_MAX_EFFORT * dRamp;

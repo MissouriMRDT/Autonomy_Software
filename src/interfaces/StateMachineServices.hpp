@@ -156,6 +156,7 @@ namespace statemachine::v2
             {
                     bool bHasPath             = false;
                     bool bReachedPathEnd      = false;
+                    bool bReplanFailed        = false;
                     double dCrossTrackErrorM  = 0.0;
                     size_t unTargetIdx        = 0;
                     double dEffort            = 0.0;

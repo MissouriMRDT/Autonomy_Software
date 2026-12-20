@@ -140,8 +140,9 @@ TEST_F(AstronautAssistanceStateV2Test, PauseGraspWithoutSecuredPickRollsBackAndS
     stState.Enter();
 
     ASSERT_TRUE(stState.JumpToSubState(static_cast<uint8_t>(AstronautSubState::Sub_GraspingPick)));
-    stAutohead.stTelemetry.bHomeSwitch         = false;
-    stAutohead.stTelemetry.fGripperCurrentAmps = 0.0f;
+    stAutohead.stTelemetry.bFresh              = false;
+    stAutohead.stTelemetry.bHomeSwitch         = true;
+    stAutohead.stTelemetry.fGripperCurrentAmps = constants::GRIPPER_CLOSE_CURRENT_AMPS;
     stState.Pause();
     EXPECT_FALSE(stState.GetController().IsPickSecured());
     EXPECT_EQ(stState.GetController().GetSubState(), AstronautSubState::Sub_AwaitingFetch);

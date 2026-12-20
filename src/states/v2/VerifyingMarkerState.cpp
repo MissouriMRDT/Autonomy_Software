@@ -98,7 +98,7 @@ namespace statemachine::v2
         }
 
         const auto stDet = m_rPerception.GetBestTargetMarker(m_stGoalWaypoint.nID);
-        if (stDet.bDetected && stDet.dCameraDistanceM > 0.0)
+        if (stDet.bDetected && std::isfinite(stDet.dCameraDistanceM) && stDet.dCameraDistanceM > 0.0)
         {
             const double dOffM = stDet.bFromRearCam ? constants::CAMERA_TO_REAR_BUMPER_OFFSET_M : constants::CAMERA_TO_FRONT_BUMPER_OFFSET_M;
             const double dBumperDistM = stDet.dCameraDistanceM - dOffM;

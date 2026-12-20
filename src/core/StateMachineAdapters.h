@@ -16,6 +16,7 @@
 
 /// \cond
 #include <RoveComm/RoveComm.h>
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <future>
@@ -55,6 +56,12 @@ namespace statemachine::v2
             void CloseDownwardCamera() override;
             void SaveDetectionOverlay(const std::string& szTag) override;
 
+            static MarkerDetection SelectBestMarker(const std::vector<tagdetectutils::ArucoTag>& vTags,
+                                                    int nTagId,
+                                                    bool bFromRearCam,
+                                                    uint64_t ullFrameSeq);
+            static std::string SanitizeOverlayTag(const std::string& szTag);
+
         private:
             // Heap-backed non-blocking request slot preventing stack use-after-return on async worker timeouts.
             struct TagSnapshotSlot
@@ -63,16 +70,18 @@ namespace statemachine::v2
                     std::shared_ptr<std::vector<tagdetectutils::ArucoTag>> pPendingBuf;
                     std::future<bool> fuPending;
                     std::vector<tagdetectutils::ArucoTag> vLatest;
+                    uint64_t ullFrameSeq = 0;
             };
 
             static MarkerDetection FindBestInSlot(const std::shared_ptr<TagDetector>& pDetector,
                                                   TagSnapshotSlot& rSlot,
+                                                  std::atomic<uint64_t>& rSharedSeq,
                                                   int nTagId,
                                                   bool bFromRearCam);
-            static std::string SanitizeOverlayTag(const std::string& szTag);
 
             TagDetectionHandler* m_pTagHandler;
             CameraHandler* m_pCameraHandler;
+            mutable std::atomic<uint64_t> m_ullSharedFrameSeq{0};
             mutable TagSnapshotSlot m_stFrontSlot;
             mutable TagSnapshotSlot m_stRearSlot;
             std::atomic<bool> m_bDownwardCameraOpen{false};

@@ -184,3 +184,33 @@ TEST_F(RecoveryAndAbortWorkflowTest, AstronautMidWinchAbortSafeStowsAndGatesResu
     EXPECT_EQ(stH.Engine().GetCurrentState(), States::eAstronautAssistance);
     EXPECT_FALSE(stH.Engine().IsPendingResume());
 }
+
+TEST_F(RecoveryAndAbortWorkflowTest, RestartClearsStackAndMacroReplanFailureEmitsPlanFailed)
+{
+    WorkflowHarness stH;
+    stH.stWaypoints.qWaypoints.emplace_back(geoops::GPSCoordinate(37.9510, -91.7710), geoops::WaypointType::eNavigationWaypoint, 2.0, 0);
+    stH.SetPose(37.9500, -91.7700, 0.0);
+
+    stH.Engine().EnqueueExternalEvent(Event::eStart);
+    stH.Tick();
+    ASSERT_EQ(stH.Engine().GetCurrentState(), States::eNavigating);
+
+    // Abort pauses onto stack; eRestart clears stack and keeps abort latch until eStart.
+    stH.Engine().TriggerAbortImmediate();
+    stH.Tick();
+    ASSERT_EQ(stH.Engine().GetStackDepth(), 1u);
+    stH.Engine().EnqueueExternalEvent(Event::eRestart);
+    stH.Tick();
+    EXPECT_EQ(stH.Engine().GetCurrentState(), States::eIdle);
+    EXPECT_EQ(stH.Engine().GetStackDepth(), 0u);
+    EXPECT_TRUE(stH.stDrive.IsAbortLatched());
+
+    // Macro-replan failure emitted as bReplanFailed triggers Non-LOS backoff instead of deadlocking.
+    stH.Engine().EnqueueExternalEvent(Event::eStart);
+    stH.Tick();
+    ASSERT_EQ(stH.Engine().GetCurrentState(), States::eNavigating);
+    stH.stPathExecutor.stNextStep.bHasPath      = false;
+    stH.stPathExecutor.stNextStep.bReplanFailed = true;
+    stH.Tick();
+    EXPECT_EQ(stH.Engine().GetLegRetryContext().nNonLosRetries, 1);
+}

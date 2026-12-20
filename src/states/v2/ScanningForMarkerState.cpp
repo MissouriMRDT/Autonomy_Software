@@ -151,7 +151,7 @@ namespace statemachine::v2
         {
             case Event::eMarkerSeen:
                 ++m_rLegRetries.nScanCycles;
-                if (m_rLegRetries.nScanCycles >= constants::MAX_SCAN_CYCLES)
+                if (m_rLegRetries.nScanCycles > constants::MAX_SCAN_CYCLES)
                 {
                     return States::eVerifyingPosition;
                 }

@@ -156,7 +156,9 @@ namespace statemachine::v2
                 // Force replan even if vLocalObs was empty (CTE / stall trigger).
                 if (!ExecutePlan(stPose.stPose, *m_optActiveGoal))
                 {
-                    return FollowResult{};
+                    FollowResult stFail;
+                    stFail.bReplanFailed = true;
+                    return stFail;
                 }
                 // Never return a stale pre-replan command on the replan tick.
                 return FollowResult{};

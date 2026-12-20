@@ -159,3 +159,51 @@ TEST_F(GiveSubStateTest, HandsForwardGestureRequiresCloseRange)
     }
     EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_DroppingPick);
 }
+
+TEST_F(GiveSubStateTest, NonInjectedPickWaitsFullDropConfirmTimeout)
+{
+    FakeDriveService stDrive;
+    FakePoseService stPose;
+    FakePerceptionService stPerception;
+    FakeSafetyService stSafety;
+    FakeAutoheadService stAutohead;
+    FakeAstronautCommsService stComms;
+    FakeLightingService stLighting;
+    FakePathExecutor stExec;
+    FakeClock stClock;
+    FakeEventDispatcher stDispatch;
+
+    stPose.stSnapshot.stPose      = geoops::RoverPose(geoops::GPSCoordinate(37.9500, -91.7700), 0.0);
+    stPose.stSnapshot.bGpsHealthy = true;
+
+    AstronautMissionController stCtrl(stDrive, stPose, stPerception, stSafety, stAutohead, stComms, stLighting, stExec, stClock, stDispatch);
+    stCtrl.Reset();
+
+    // Natural grasp keeps m_bInjectedPick = false.
+    ASSERT_TRUE(stCtrl.JumpToSubState(static_cast<uint8_t>(AstronautSubState::Sub_GraspingPick)));
+    stAutohead.stTelemetry.bFresh              = true;
+    stAutohead.stTelemetry.fGripperCurrentAmps = constants::GRIPPER_CLOSE_CURRENT_AMPS;
+    stAutohead.stTelemetry.bHomeSwitch         = true;
+    stPerception.stDownwardPick.bDetected      = false;
+    stCtrl.Tick();
+    ASSERT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_AwaitingCome);
+
+    stComms.qCommands.push_back(static_cast<uint8_t>(AstronautCommand::CMD_SKIP));
+    stCtrl.Tick();
+    ASSERT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_AwaitingGive);
+
+    stComms.qCommands.push_back(static_cast<uint8_t>(AstronautCommand::CMD_GIVE));
+    stCtrl.Tick();
+    ASSERT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_DroppingPick);
+
+    // Pick remains visible past DROP_INJECT_TIMEOUT_S -> must NOT complete yet.
+    stPerception.stDownwardPick.bDetected = true;
+    stClock.Advance(constants::DROP_INJECT_TIMEOUT_S + 0.1);
+    stCtrl.Tick();
+    EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_DroppingPick);
+
+    // Completes once DROP_CONFIRM_TIMEOUT_S expires.
+    stClock.Advance(constants::DROP_CONFIRM_TIMEOUT_S);
+    stCtrl.Tick();
+    EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_MissionComplete);
+}

@@ -37,10 +37,8 @@ namespace statemachine::v2
         m_rSafety.ApplySafetyProfile(stProfile);
         m_rPose.SetStationaryHint(true);
         m_stHoldPose = m_rPose.GetPose().stPose;
-        if (m_bEnteredViaAbort)
-        {
-            m_rLighting.SetLighting(MultimediaBoard::MultimediaBoardLightingState::eOff);
-        }
+        (void) m_bEnteredViaAbort;
+        m_rLighting.SetLighting(MultimediaBoard::MultimediaBoardLightingState::eOff);
     }
 
     void IdleState::Exit()

@@ -535,6 +535,23 @@ namespace statemachine::v2
                                                   const IPerceptionService::PersonDetection& stDet,
                                                   std::optional<uint8_t> optCmd)
     {
+        if (m_rSafety.IsTiltLimitExceeded(stPose))
+        {
+            m_rDrive.Stop();
+            m_rDispatcher.EnqueueExternalEvent(Event::eTiltLimitExceeded);
+            return;
+        }
+        if (m_rSafety.ShouldTriggerCliffReverse())
+        {
+            m_rDrive.Stop();
+            m_rDispatcher.EnqueueEvent(Event::eReverse);
+            return;
+        }
+        if (m_rSafety.IsObstacleBlocked())
+        {
+            m_rDrive.Stop();
+            return;
+        }
         // Preemption into Stay! if CMD_STAY or T-Pose arrives within 3.0 m.
         const bool bStayCmd = optCmd.has_value() && *optCmd == static_cast<uint8_t>(AstronautCommand::CMD_STAY);
         if (!stDet.bDetected || !std::isfinite(stDet.dDistanceM) || stDet.dDistanceM > astro_ctrl_detail::GESTURE_MAX_RANGE_M)
@@ -698,6 +715,7 @@ namespace statemachine::v2
         const bool bCmd = optCmd.has_value() && *optCmd == static_cast<uint8_t>(AstronautCommand::CMD_FETCH);
         if (bCmd || CheckGestureDebounce(stDet, AstronautPoseGesture::HIGH_V))
         {
+            m_nFetchAttempts    = 0;
             m_bAlignStage2      = false;
             m_bCheckedEntryPick = false;
             m_dAlignElapsedS    = 0.0;
@@ -726,7 +744,24 @@ namespace statemachine::v2
 
         if (!m_bAlignStage2)
         {
-            // Stage 1: coarse front approach.
+            // Stage 1: coarse front approach — enforce active safety checks.
+            if (m_rSafety.IsTiltLimitExceeded(stPose))
+            {
+                m_rDrive.Stop();
+                m_rDispatcher.EnqueueExternalEvent(Event::eTiltLimitExceeded);
+                return;
+            }
+            if (m_rSafety.ShouldTriggerCliffReverse())
+            {
+                m_rDrive.Stop();
+                m_rDispatcher.EnqueueEvent(Event::eReverse);
+                return;
+            }
+            if (m_rSafety.IsObstacleBlocked())
+            {
+                m_rDrive.Stop();
+                return;
+            }
             const auto stDown  = m_rPerception.GetDownwardPickDetection();
             const auto stFront = m_rPerception.GetFrontPickDetection();
             if (stDown.bDetected)
@@ -897,7 +932,7 @@ namespace statemachine::v2
         m_dGripperDwellS += dDtS;
 
         const auto stTelem = m_rAutohead.GetAutoheadTelemetry();
-        if (stTelem.fGripperCurrentAmps < constants::GRIPPER_CLOSE_CURRENT_AMPS && m_dGripperDwellS < constants::DROP_SETTLE_TIME_S)
+        if ((!stTelem.bFresh || stTelem.fGripperCurrentAmps < constants::GRIPPER_CLOSE_CURRENT_AMPS) && m_dGripperDwellS < constants::DROP_SETTLE_TIME_S)
         {
             return;
         }
@@ -932,7 +967,7 @@ namespace statemachine::v2
         }
 
         m_rAutohead.SetWinchEffort(constants::WINCH_RAISE_EFFORT);
-        if (!stTelem.bHomeSwitch)
+        if (!stTelem.bFresh || !stTelem.bHomeSwitch)
         {
             return;
         }
@@ -971,6 +1006,23 @@ namespace statemachine::v2
                                                std::optional<uint8_t> optCmd)
     {
         (void) optCmd;
+        if (m_rSafety.IsTiltLimitExceeded(stPose))
+        {
+            m_rDrive.Stop();
+            m_rDispatcher.EnqueueExternalEvent(Event::eTiltLimitExceeded);
+            return;
+        }
+        if (m_rSafety.ShouldTriggerCliffReverse())
+        {
+            m_rDrive.Stop();
+            m_rDispatcher.EnqueueEvent(Event::eReverse);
+            return;
+        }
+        if (m_rSafety.IsObstacleBlocked())
+        {
+            m_rDrive.Stop();
+            return;
+        }
         // Dropped-pick autonomous recovery (URC Q&A #30).
         if (m_bPickSecured && !m_bInjectedPick && m_rPerception.GetDownwardPickDetection().bDetected && m_nFetchAttempts < constants::MAX_FETCH_ATTEMPTS)
         {

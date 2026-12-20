@@ -184,7 +184,7 @@ namespace statemachine::v2
                 {
                     HandleNonLosFailure(Event::ePlanFailed);
                 }
-                else if (GetCurrentState() == States::eIdle && TryUnlatchDrive())
+                else if (GetCurrentState() != States::eNavigating && TryUnlatchDrive())
                 {
                     TransitionForward(States::eNavigating);
                 }
@@ -685,6 +685,7 @@ namespace statemachine::v2
         {
             m_pCurrentState->Exit();
         }
+        MaybeResetLegRetriesForGoalChange();
         ++m_ullStateEpoch;
         m_pCurrentState = m_rFactory.Create(eNextState);
         if (m_pCurrentState != nullptr)
