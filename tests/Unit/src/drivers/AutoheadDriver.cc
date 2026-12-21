@@ -10,8 +10,10 @@
 #include "../fakes/StateMachineFakes.hpp"
 
 /// \cond
+#include <chrono>
 #include <gtest/gtest.h>
 #include <limits>
+#include <thread>
 
 /// \endcond
 
@@ -102,4 +104,27 @@ TEST_F(AutoheadDriverTest, StartSafeStowSupervisesHomeSwitchFaultTimeoutAndOverr
 
     // NaN winch effort must not throw or crash.
     stDriver.SetWinchEffort(std::numeric_limits<float>::quiet_NaN());
+}
+
+TEST_F(AutoheadDriverTest, LiveSupervisorThreadTimesOutAndIgnoresWinchWriteWhileStowing)
+{
+    FakeClock stClock;
+    AutoheadDriver stDriver(stClock, nullptr, true);
+
+    stDriver.OnHomeSwitchSample(false);
+    stDriver.StartSafeStow();
+    EXPECT_TRUE(stDriver.IsStowInProgress());
+
+    // Non-zero external effort during active safe stow is ignored without aborting stow.
+    stDriver.SetWinchEffort(-0.5f);
+    EXPECT_TRUE(stDriver.IsStowInProgress());
+
+    // Advancing clock beyond stall timeout lets the background supervisor thread fault out cleanly.
+    stClock.Advance(constants::WINCH_STALL_TIMEOUT_S + 0.1);
+    for (int i = 0; i < 50 && stDriver.IsStowInProgress(); ++i)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    EXPECT_FALSE(stDriver.IsStowInProgress());
+    EXPECT_TRUE(stDriver.HasStowFault());
 }

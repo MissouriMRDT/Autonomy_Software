@@ -107,6 +107,7 @@ namespace statemachine::v2
         {
             m_bAbortPending  = true;
             m_bPendingResume = false;
+            m_qExternal.erase(std::remove(m_qExternal.begin(), m_qExternal.end(), Event::eStart), m_qExternal.end());
             m_qExternal.push_front(eEvent);
         }
         else
@@ -122,6 +123,7 @@ namespace statemachine::v2
             m_bAbortPending  = true;
             m_bPendingResume = false;
             m_rDrive.SetAbortLatched(true);
+            m_qExternal.erase(std::remove(m_qExternal.begin(), m_qExternal.end(), Event::eStart), m_qExternal.end());
             m_qExternal.push_front(Event::eAbort);
         }
         m_rDrive.Stop();
@@ -293,16 +295,21 @@ namespace statemachine::v2
             if (!m_rAutohead.IsStowed())
             {
                 m_bPendingResume = true;
-                LOG_NOTICE(logging::g_qSharedLogger, "StateMachineEngine: eStart queued as pending resume until autohead is stowed.");
+                m_rAutohead.StartSafeStow();
+                LOG_NOTICE(logging::g_qSharedLogger, "StateMachineEngine: eStart queued as pending resume; requesting safe stow.");
                 return;
             }
             TryResumeFromStack();
             return;
         }
 
-        // Non-LOS / exhaustion policy handling.
+        // Non-LOS / exhaustion policy handling (ignored when parked in eIdle).
         if (eEvent == Event::ePlanFailed || eEvent == Event::eRecoveryExhausted)
         {
+            if (eCurrent == States::eIdle)
+            {
+                return;
+            }
             if (IsAstronautContextActive())
             {
                 HandleAstronautExhaustion();
@@ -324,6 +331,11 @@ namespace statemachine::v2
                 if (IsAstronautContextActive())
                 {
                     m_rAutohead.StartSafeStow();
+                }
+                if (eCurrent == States::eStuck)
+                {
+                    LOG_ERROR(logging::g_qSharedLogger, "StateMachineEngine: tilt limit exceeded in eStuck; latching safe halt.");
+                    HandleAbort();
                 }
                 return;
             }
@@ -421,9 +433,10 @@ namespace statemachine::v2
 
     void StateMachineEngine::HandleAbort()
     {
-        m_bPendingResume    = false;
-        m_bNonLosHoldActive = false;
-        m_bAbortPending     = true;
+        m_bPendingResume         = false;
+        m_bNonLosHoldActive      = false;
+        m_bClearWaypointsPending = false;
+        m_bAbortPending          = true;
         m_rDrive.SetAbortLatched(true);
         m_rDrive.Stop();
 
@@ -481,8 +494,9 @@ namespace statemachine::v2
         ClearStack();
         m_rWaypoints.ClearLegObstacles();
         m_stLegRetries.Reset();
-        m_stStuckEpisode = {};
-        m_optLastGoalKey = m_rWaypoints.GetActiveGoalKey();
+        m_dNonLosBestDistM = -1.0;
+        m_stStuckEpisode   = {};
+        m_optLastGoalKey   = m_rWaypoints.GetActiveGoalKey();
         m_rPathExecutor.Reset();
         ResetMissionClockIfIdle();
 
@@ -512,7 +526,8 @@ namespace statemachine::v2
         ClearStack();
         m_rWaypoints.ClearWaypoints();
         m_stLegRetries.Reset();
-        m_stStuckEpisode = {};
+        m_dNonLosBestDistM = -1.0;
+        m_stStuckEpisode   = {};
         m_rPathExecutor.Reset();
         m_optLastGoalKey.reset();
         ResetMissionClockIfIdle();
@@ -532,19 +547,20 @@ namespace statemachine::v2
         // Invalidate paused mission only if active head goal changed (tail appends preserve stack).
         if (optCurrentGoal != stTop.optGoalKey)
         {
+            const States eTarget = optCurrentGoal.has_value() ? States::eNavigating : States::eIdle;
+            if (IsDrivingState(eTarget) && !TryUnlatchDrive())
+            {
+                return false;
+            }
             if (m_pCurrentState != nullptr)
             {
                 m_pCurrentState->Exit();
             }
             ClearStack();
             m_stLegRetries.Reset();
-            m_stStuckEpisode = {};
-            m_optLastGoalKey = optCurrentGoal;
-            const States eTarget = optCurrentGoal.has_value() ? States::eNavigating : States::eIdle;
-            if (IsDrivingState(eTarget) && !TryUnlatchDrive())
-            {
-                return false;
-            }
+            m_dNonLosBestDistM = -1.0;
+            m_stStuckEpisode   = {};
+            m_optLastGoalKey   = optCurrentGoal;
             ++m_ullStateEpoch;
             m_pCurrentState = m_rFactory.Create(eTarget);
             if (m_pCurrentState != nullptr)
@@ -606,6 +622,25 @@ namespace statemachine::v2
             m_vStack.pop_back();
         }
 
+        // Reset retry counter if the rover made >2 m of real progress toward the active leg
+        // so unrelated stale failures across a long transit do not prematurely skip a good waypoint.
+        if (const auto optGoal = m_rWaypoints.PeekNextWaypoint(); optGoal.has_value())
+        {
+            const auto stPose = m_rPose.GetPose();
+            if (stPose.bGpsHealthy)
+            {
+                const double dDistM = geoops::CalculateGeoMeasurement(stPose.stPose.GetGPSCoordinate(), optGoal->GetGPSCoordinate()).dDistanceMeters;
+                if (m_dNonLosBestDistM < 0.0 || dDistM + 2.0 < m_dNonLosBestDistM)
+                {
+                    if (m_dNonLosBestDistM >= 0.0)
+                    {
+                        m_stLegRetries.nNonLosRetries = 0;
+                    }
+                    m_dNonLosBestDistM = dDistM;
+                }
+            }
+        }
+
         if (m_stLegRetries.nNonLosRetries < constants::MAX_LEG_RETRIES)
         {
             ++m_stLegRetries.nNonLosRetries;
@@ -631,12 +666,14 @@ namespace statemachine::v2
             return;
         }
 
-        // Retries exhausted: skip non-astronaut leg rather than halting terminally in eIdle.
+        // Retries exhausted without progress: skip current transit leg (including eAstronautWaypoint
+        // before entry into eAstronautAssistance) rather than halting terminally in eIdle.
         m_bNonLosHoldActive = false;
         LOG_ERROR(logging::g_qSharedLogger, "StateMachineEngine: Non-LOS retries exhausted; skipping current leg.");
         ClearStack();
         m_rWaypoints.PopNextWaypoint();
         m_stLegRetries.Reset();
+        m_dNonLosBestDistM = -1.0;
         m_stStuckEpisode = {};
         m_optLastGoalKey = m_rWaypoints.GetActiveGoalKey();
 
@@ -836,6 +873,7 @@ namespace statemachine::v2
         {
             m_optLastGoalKey = optNow;
             m_stLegRetries.Reset();
+            m_dNonLosBestDistM  = -1.0;
             m_bNonLosHoldActive = false;
         }
     }
@@ -872,8 +910,9 @@ namespace statemachine::v2
         m_bAbortPending     = false;
         ClearStack();
         m_stLegRetries.Reset();
-        m_stStuckEpisode = {};
-        m_optLastGoalKey = m_rWaypoints.GetActiveGoalKey();
+        m_dNonLosBestDistM = -1.0;
+        m_stStuckEpisode   = {};
+        m_optLastGoalKey   = m_rWaypoints.GetActiveGoalKey();
         m_rDrive.SetAbortLatched(false);
         TransitionForward(eTarget);
         return true;

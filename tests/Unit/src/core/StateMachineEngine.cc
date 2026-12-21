@@ -40,6 +40,10 @@ namespace sm_engine_test
             void Run() override { ++nRunCount; }
             bool CanSuspendForFault(Event eFault) const override
             {
+                if (GetState() == States::eStuck)
+                {
+                    return bCanSuspend && eFault == Event::eReverse;
+                }
                 (void) eFault;
                 return bCanSuspend;
             }
@@ -130,12 +134,14 @@ class StateMachineEngineTest : public TestingBase<StateMachineEngineTest>
         void TestTeardown() override { m_pEngine.reset(); }
 };
 
-TEST_F(StateMachineEngineTest, ConstructorDoesNotInvokeEnterOnRawState)
+TEST_F(StateMachineEngineTest, ConstructorEntersOnlyIdleState)
 {
-    sm_engine_test::MockState stState(States::eIdle);
-    EXPECT_EQ(stState.nEnterCount, 0);
-    stState.Enter();
-    EXPECT_EQ(stState.nEnterCount, 1);
+    ASSERT_EQ(m_pEngine->GetCurrentState(), States::eIdle);
+    ASSERT_EQ(m_Factory.vCreated.size(), 1u);
+    EXPECT_EQ(m_Factory.vCreated[0]->GetState(), States::eIdle);
+    EXPECT_EQ(m_Factory.vCreated[0]->nEnterCount, 1);
+    EXPECT_EQ(m_Factory.vCreated[0]->nExitCount, 0);
+    EXPECT_EQ(m_pEngine->GetStackDepth(), 0u);
 }
 
 TEST_F(StateMachineEngineTest, EnumValuesMatchRoveCommManifest)
@@ -475,11 +481,46 @@ TEST_F(StateMachineEngineTest, ResumeReplansOnlyAfterAbortLatchCleared)
     EXPECT_TRUE(m_Drive.IsAbortLatched());
 
     m_Waypoints.AddObstacle(geoops::Waypoint(geoops::GPSCoordinate(37.951, -91.771), geoops::WaypointType::eObstacleWaypoint, 2.0));
+    EXPECT_EQ(m_PathExecutor.nReplanCount, 0);
+    m_pEngine->Step();
+    EXPECT_TRUE(m_Drive.IsAbortLatched());
+    EXPECT_EQ(m_PathExecutor.nReplanCount, 0);
+
     m_pEngine->EnqueueExternalEvent(Event::eStart);
     m_pEngine->Step();
 
     EXPECT_FALSE(m_Drive.IsAbortLatched());
     EXPECT_EQ(m_PathExecutor.nReplanCount, 1);
+}
+
+TEST_F(StateMachineEngineTest, PendingResumeRequestsSafeStowWhenAutoheadUnstowed)
+{
+    m_pEngine->EnqueueExternalEvent(Event::eStart);
+    m_pEngine->Step();
+    m_pEngine->TriggerAbortImmediate();
+    m_pEngine->Step();
+
+    m_Autohead.bStowed = false;
+    const int nBefore  = m_Autohead.nStartSafeStowCount;
+    m_pEngine->EnqueueExternalEvent(Event::eStart);
+    m_pEngine->Step();
+    EXPECT_TRUE(m_pEngine->IsPendingResume());
+    EXPECT_EQ(m_Autohead.nStartSafeStowCount, nBefore + 1);
+}
+
+TEST_F(StateMachineEngineTest, TiltLimitExceededInStuckLatchesSafeHalt)
+{
+    m_pEngine->EnqueueExternalEvent(Event::eStart);
+    m_pEngine->Step();
+    m_pEngine->EnqueueEvent(Event::eStuck);
+    m_pEngine->Step();
+    ASSERT_EQ(m_pEngine->GetCurrentState(), States::eStuck);
+
+    m_pEngine->EnqueueExternalEvent(Event::eTiltLimitExceeded);
+    m_pEngine->Step();
+    EXPECT_EQ(m_pEngine->GetCurrentState(), States::eIdle);
+    EXPECT_TRUE(m_Drive.IsAbortLatched());
+    EXPECT_EQ(m_pEngine->GetStackDepth(), 1u);
 }
 
 TEST_F(StateMachineEngineTest, ClearWaypointsIgnoredWhileDrivingAndExecutedInIdle)
@@ -496,4 +537,75 @@ TEST_F(StateMachineEngineTest, ClearWaypointsIgnoredWhileDrivingAndExecutedInIdl
     m_pEngine->Step();
     EXPECT_EQ(m_Waypoints.GetWaypointCount(), 0u);
     EXPECT_EQ(m_pEngine->GetStackDepth(), 0u);
+}
+
+TEST_F(StateMachineEngineTest, AstronautTransitLegSkipsOnlyAfterConsecutiveExhaustion)
+{
+    m_Waypoints.qWaypoints.clear();
+    m_Waypoints.qWaypoints.emplace_back(geoops::GPSCoordinate(37.9510, -91.7700), geoops::WaypointType::eAstronautWaypoint, 2.8, 1);
+    m_Waypoints.qWaypoints.emplace_back(geoops::GPSCoordinate(37.9520, -91.7700), geoops::WaypointType::eNavigationWaypoint, 2.0, 2);
+    m_Pose.stSnapshot.stPose      = geoops::RoverPose(geoops::GPSCoordinate(37.9500, -91.7700), 0.0);
+    m_Pose.stSnapshot.bGpsHealthy = true;
+
+    m_pEngine->EnqueueExternalEvent(Event::eStart);
+    m_pEngine->Step();
+    ASSERT_EQ(m_pEngine->GetCurrentState(), States::eNavigating);
+
+    // Fail 2 times at start position -> still on astronaut leg.
+    m_PathExecutor.bPlanResult = false;
+    for (int i = 0; i < 2; ++i)
+    {
+        m_pEngine->EnqueueEvent(Event::ePlanFailed);
+        m_pEngine->Step();
+        EXPECT_EQ(m_Waypoints.GetWaypointCount(), 2u);
+        m_Clock.Advance(constants::NONLOS_RETRY_BACKOFF_S + 0.1);
+        m_pEngine->Step();
+    }
+
+    // Move >2 m closer before failing again -> retry counter resets, leg is preserved.
+    m_Pose.stSnapshot.stPose = geoops::RoverPose(geoops::GPSCoordinate(37.9505, -91.7700), 0.0);
+    m_pEngine->EnqueueEvent(Event::ePlanFailed);
+    m_pEngine->Step();
+    EXPECT_EQ(m_Waypoints.GetWaypointCount(), 2u);
+
+    // Wait out consecutive retries with no further progress -> skips to waypoint 2.
+    for (int i = 0; i <= constants::MAX_LEG_RETRIES; ++i)
+    {
+        m_Clock.Advance(constants::NONLOS_RETRY_BACKOFF_S + 0.1);
+        m_pEngine->Step();
+    }
+    EXPECT_EQ(m_Waypoints.GetWaypointCount(), 1u);
+    EXPECT_EQ(m_pEngine->GetCurrentState(), States::eNavigating);
+}
+
+TEST_F(StateMachineEngineTest, PlanFailedAndRecoveryExhaustedIgnoredInIdle)
+{
+    ASSERT_EQ(m_pEngine->GetCurrentState(), States::eIdle);
+    m_pEngine->EnqueueEvent(Event::ePlanFailed);
+    m_pEngine->EnqueueEvent(Event::eRecoveryExhausted);
+    m_pEngine->Step();
+    m_Clock.Advance(constants::NONLOS_RETRY_BACKOFF_S + 1.0);
+    m_pEngine->Step();
+    EXPECT_EQ(m_pEngine->GetCurrentState(), States::eIdle);
+    EXPECT_EQ(m_Waypoints.GetWaypointCount(), 1u);
+    EXPECT_EQ(m_pEngine->GetLegRetryContext().nNonLosRetries, 0);
+}
+
+TEST_F(StateMachineEngineTest, GoalChangeResumePreservesStackWhenAbortQueued)
+{
+    m_pEngine->EnqueueExternalEvent(Event::eStart);
+    m_pEngine->Step();
+    m_pEngine->TriggerAbortImmediate();
+    m_pEngine->Step();
+    ASSERT_EQ(m_pEngine->GetStackDepth(), 1u);
+
+    m_Waypoints.qWaypoints.clear();
+    m_Waypoints.qWaypoints.emplace_back(geoops::GPSCoordinate(37.96, -91.78), geoops::WaypointType::eNavigationWaypoint, 2.0, 99);
+    m_pEngine->EnqueueExternalEvent(Event::eStart);
+    m_pEngine->EnqueueExternalEvent(Event::eAbort);
+    m_pEngine->Step();
+
+    EXPECT_EQ(m_pEngine->GetCurrentState(), States::eIdle);
+    EXPECT_EQ(m_pEngine->GetStackDepth(), 1u);
+    EXPECT_TRUE(m_Drive.IsAbortLatched());
 }

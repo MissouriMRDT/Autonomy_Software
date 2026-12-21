@@ -127,6 +127,7 @@ namespace statemachine::v2
 
             bool m_bNonLosHoldActive    = false;
             double m_dNonLosRetryReadyS = 0.0;
+            double m_dNonLosBestDistM   = -1.0;
             bool m_bMissionActive       = false;
             double m_dMissionStartS     = 0.0;
             std::optional<IWaypointService::GoalKey> m_optLastGoalKey;

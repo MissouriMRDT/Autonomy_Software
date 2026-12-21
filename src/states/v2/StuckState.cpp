@@ -67,6 +67,7 @@ namespace statemachine::v2
         m_stOriginalPose      = m_rPose.GetPose().stPose;
         m_dOriginalHeadingDeg = m_stOriginalPose.GetCompassHeading();
         m_dAlignStartS        = m_rClock.NowSeconds();
+        m_dAlignElapsedS      = 0.0;
         m_bWaitingForReverse  = false;
 
         if (m_nLocationEpisodeCount <= 0)
@@ -95,6 +96,8 @@ namespace statemachine::v2
 
     void StuckState::Pause()
     {
+        m_dAlignElapsedS += std::max(0.0, m_rClock.NowSeconds() - m_dAlignStartS);
+        m_dAlignStartS = m_rClock.NowSeconds();
         m_rDrive.Stop();
     }
 
@@ -152,7 +155,10 @@ namespace statemachine::v2
             const double dTargetDeg    = numops::InputAngleModulus(m_dOriginalHeadingDeg + dOffsetDeg, 0.0, 360.0);
             const double dCurDeg       = stPose.stPose.GetCompassHeading();
             const double dErrDeg       = numops::AngularDifference(dCurDeg, dTargetDeg);
-            const double dAlignElapsed = m_rClock.NowSeconds() - m_dAlignStartS;
+            const double dNowS         = m_rClock.NowSeconds();
+            m_dAlignElapsedS += std::max(0.0, dNowS - m_dAlignStartS);
+            m_dAlignStartS             = dNowS;
+            const double dAlignElapsed = m_dAlignElapsedS;
 
             const bool bAligned = stPose.bYawFeedbackHealthy && (std::abs(dErrDeg) <= constants::STUCK_ALIGN_TOLERANCE_DEG);
             if (bAligned || dAlignElapsed >= constants::STUCK_ALIGN_TIMEOUT_S)

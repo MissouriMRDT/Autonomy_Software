@@ -76,10 +76,11 @@ namespace statemachine::v2
             dCteM = std::hypot(stP.dEasting - (stA.dEasting + dT * dSx), stP.dNorthing - (stA.dNorthing + dT * dSy));
         }
 
-        stResult.bHasPath          = true;
-        stResult.unTargetIdx       = static_cast<size_t>(nIdx);
-        stResult.bReachedPathEnd   = (stResult.unTargetIdx + 2 >= vSplinePath.size()) && (dDistToEndM <= constants::NAVIGATING_REACHED_GOAL_RADIUS_NAV_M);
-        stResult.dEffort           = std::clamp(stVec.dVelocity, -dMaxEffort, dMaxEffort);
+        const double dSafeMaxEffort = std::isfinite(dMaxEffort) ? std::max(0.0, dMaxEffort) : 0.0;
+        stResult.bHasPath           = true;
+        stResult.unTargetIdx        = static_cast<size_t>(nIdx);
+        stResult.bReachedPathEnd    = (stResult.unTargetIdx + 2 >= vSplinePath.size()) && (dDistToEndM <= constants::NAVIGATING_REACHED_GOAL_RADIUS_NAV_M);
+        stResult.dEffort            = std::clamp(stVec.dVelocity, -dSafeMaxEffort, dSafeMaxEffort);
         stResult.dCrossTrackErrorM = dCteM;
         stResult.stHeadingCmd      = {stResult.dEffort, stVec.dThetaHeading, stPose.stPose.GetCompassHeading(), false};
         stResult.bUseTwist         = false;

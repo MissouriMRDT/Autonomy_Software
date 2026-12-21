@@ -161,6 +161,8 @@ namespace statemachine::v2::fakes
         public:
             int nPlanCount   = 0;
             int nReplanCount = 0;
+            int nPauseCount  = 0;
+            int nResumeCount = 0;
             int nResetCount  = 0;
             bool bPlanResult = true;
             FollowResult stNextStep{};
@@ -186,8 +188,8 @@ namespace statemachine::v2::fakes
                 return stNextStep;
             }
 
-            void OnPause() override {}
-            void OnResume() override {}
+            void OnPause() override { ++nPauseCount; }
+            void OnResume() override { ++nResumeCount; }
             void Reset() override
             {
                 ++nResetCount;
@@ -266,6 +268,7 @@ namespace statemachine::v2::fakes
             MultimediaBoard::MultimediaBoardLightingState eLastLighting = MultimediaBoard::MultimediaBoardLightingState::eOff;
             States eLastPublishedState                                  = States::eIdle;
             int nStatePublishCount                                      = 0;
+            int nAstronautSubStateCount                                 = 0;
             int nAstronautFeedbackCount                                 = 0;
             uint8_t unLastSubState                                      = 0;
             uint8_t unLastStatusFlag                                    = 0;
@@ -280,6 +283,7 @@ namespace statemachine::v2::fakes
             {
                 unLastSubState   = unSubState;
                 unLastStatusFlag = unStatusFlag;
+                ++nAstronautSubStateCount;
             }
             void PublishAstronautFeedback(uint8_t unSubState, uint8_t unStatusFlag) override
             {

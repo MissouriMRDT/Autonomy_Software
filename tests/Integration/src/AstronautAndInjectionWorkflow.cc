@@ -105,9 +105,13 @@ TEST_F(AstronautAndInjectionWorkflowTest, AstronautDroppedPickDuringComeRecovers
     stH.Tick(0.1);
     ASSERT_EQ(stH.stLighting.unLastSubState, static_cast<uint8_t>(AstronautSubState::Sub_Coming));
 
-    // Pick drops beneath downward camera -> autonomously re-enters Sub_AligningPick and opens claw.
-    stH.stAutohead.bGripperClosed             = true;
-    stH.stPerception.stDownwardPick.bDetected = true;
+    // Pick drops beneath downward camera -> debounced on 2 distinct frames -> re-enters Sub_AligningPick and opens claw.
+    stH.stAutohead.bGripperClosed               = true;
+    stH.stPerception.stDownwardPick.bDetected   = true;
+    stH.stPerception.stDownwardPick.ullFrameSeq = 1;
+    stH.Tick(0.1);
+    EXPECT_EQ(stH.stLighting.unLastSubState, static_cast<uint8_t>(AstronautSubState::Sub_Coming));
+    stH.stPerception.stDownwardPick.ullFrameSeq = 2;
     stH.Tick(0.1);
     EXPECT_EQ(stH.stLighting.unLastSubState, static_cast<uint8_t>(AstronautSubState::Sub_AligningPick));
     EXPECT_FALSE(stH.stAutohead.bGripperClosed);

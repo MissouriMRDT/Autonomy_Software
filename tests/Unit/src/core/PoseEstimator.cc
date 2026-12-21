@@ -11,6 +11,7 @@
 
 /// \cond
 #include <atomic>
+#include <cmath>
 #include <gtest/gtest.h>
 #include <thread>
 
@@ -164,18 +165,23 @@ TEST_F(PoseEstimatorTest, ConcurrentReadersAndStationaryHintAreThreadSafe)
             bStop = true;
         });
 
+    std::atomic<bool> bAllFinite{true};
     std::thread thReader(
         [&]()
         {
             while (!bStop.load())
             {
-                (void) stEstimator.GetPose();
+                const auto stSnap = stEstimator.GetPose();
+                if (!std::isfinite(stSnap.stPose.GetCompassHeading()))
+                {
+                    bAllFinite = false;
+                }
             }
         });
 
     thWriter.join();
     thReader.join();
-    SUCCEED();
+    EXPECT_TRUE(bAllFinite.load());
 }
 
 TEST_F(PoseEstimatorTest, StationaryHintDoesNotRealignWhenCompassInvalidOrGpsUnhealthy)
@@ -196,6 +202,14 @@ TEST_F(PoseEstimatorTest, StationaryHintDoesNotRealignWhenCompassInvalidOrGpsUnh
     stEstimator.SetStationaryHint(true);
     // NAV_COMPASS_VALID_WHEN_STATIONARY is false, so offset stays 0.0 and fused heading equals raw ZED yaw (10.0).
     EXPECT_NEAR(stEstimator.GetPose().stPose.GetCompassHeading(), 10.0, 1e-6);
+
+    // Unhealthy GPS must also prevent realignment and report bGpsHealthy == false.
+    stNav.stGps.eCoordinateAccuracyFixType = geoops::PositionFixType::eNoFix;
+    stNav.dVelocityMps                     = 1.5;
+    stEstimator.SetStationaryHint(false);
+    const auto stSnap = stEstimator.GetPose();
+    EXPECT_FALSE(stSnap.bGpsHealthy);
+    EXPECT_NEAR(stSnap.stPose.GetCompassHeading(), 10.0, 1e-6);
 }
 
 TEST_F(PoseEstimatorTest, ZedCloseAndReopenWithStaleSampleReportsUnhealthy)

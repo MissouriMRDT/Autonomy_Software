@@ -113,9 +113,6 @@ class StateMachineHandler : private AutonomyThread<void>
         void ThreadedContinuousCode() override;
         void PooledLinearCode() override;
 
-        static statemachine::States ToLegacyState(statemachine::v2::States eState);
-        static std::optional<statemachine::v2::Event> ToV2Event(statemachine::Event eEvent);
-
         const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&, const sockaddr_in&)> AutonomyStartCallback;
         const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&, const sockaddr_in&)> AutonomyStopCallback;
         const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&, const sockaddr_in&)> AutonomyRestartCallback;
@@ -125,6 +122,8 @@ class StateMachineHandler : private AutonomyThread<void>
         const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&, const sockaddr_in&)> PMSCellFaultCallback;
 
     public:
+        friend class StateMachineHandlerTest;
+
         StateMachineHandler();
         ~StateMachineHandler();
         void StartStateMachine();
@@ -134,6 +133,9 @@ class StateMachineHandler : private AutonomyThread<void>
         void ClearSavedState(statemachine::States eState);
         statemachine::States GetCurrentState() const;
         statemachine::States GetPreviousState() const;
+
+        static statemachine::States ToLegacyState(statemachine::v2::States eState);
+        static std::optional<statemachine::v2::Event> ToV2Event(statemachine::Event eEvent);
 
         // Smart location retrieving.
         geoops::RoverPose SmartRetrieveRoverPose(bool bIMUHeading = true);

@@ -192,6 +192,7 @@ namespace statemachine::v2
     {
         m_optActiveGoal.reset();
         m_bStallTimerActive         = false;
+        m_dLastMacroReplanSec       = -1e9;
         m_ullLastPlannedObstacleRev = 0;
         m_rFollower.ClearPath();
         std::unique_lock<std::shared_mutex> lkWrite(m_muPath);

@@ -101,7 +101,7 @@ namespace statemachine::v2
         if (stProfile.dHumanStandoffBrakeM > 0.0 && m_stProviders.fnGetMinFrontObstacleM)
         {
             const double dMinDistM = m_stProviders.fnGetMinFrontObstacleM();
-            if (std::isfinite(dMinDistM) && dMinDistM <= stProfile.dHumanStandoffBrakeM)
+            if (!std::isfinite(dMinDistM) || dMinDistM <= stProfile.dHumanStandoffBrakeM)
             {
                 return true;
             }

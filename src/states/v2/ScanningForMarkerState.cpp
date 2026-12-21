@@ -92,6 +92,15 @@ namespace statemachine::v2
         m_dActiveElapsedS += std::max(0.0, dNowS - m_dLastTickSec);
         m_dLastTickSec = dNowS;
 
+        const auto stPose = m_rPose.GetPose();
+        // Stationary tilt E-stop runs before marker transition so a tipping rover never defers abort.
+        if (m_rSafety.IsTiltLimitExceeded(stPose))
+        {
+            m_rDrive.Stop();
+            m_rDispatcher.EnqueueExternalEvent(Event::eAbort);
+            return;
+        }
+
         const auto stDet = m_rPerception.GetBestTargetMarker(m_stGoalWaypoint.nID);
         if (!m_bHasFrameSeq || stDet.ullFrameSeq != m_ullLastTagFrameSeq)
         {
@@ -111,15 +120,6 @@ namespace statemachine::v2
             {
                 m_nConsecutiveTagFrames = 0;
             }
-        }
-
-        const auto stPose = m_rPose.GetPose();
-        // Stationary tilt E-stop: abort immediately so a tipping rover never keeps spinning.
-        if (m_rSafety.IsTiltLimitExceeded(stPose))
-        {
-            m_rDrive.Stop();
-            m_rDispatcher.EnqueueExternalEvent(Event::eAbort);
-            return;
         }
 
         if (stPose.bYawFeedbackHealthy)

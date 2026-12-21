@@ -201,6 +201,7 @@ namespace statemachine::v2
         }
         if (!stResult.bHasPath)
         {
+            m_rDrive.Stop();
             return;
         }
         if (stResult.bUseTwist)

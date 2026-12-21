@@ -62,6 +62,7 @@ namespace statemachine::v2
             double m_dOriginalHeadingDeg = 0.0;
             AttemptType m_eAttemptType   = AttemptType::eReverseStraight;
             double m_dAlignStartS        = 0.0;
+            double m_dAlignElapsedS      = 0.0;
             bool m_bWaitingForReverse    = false;
     };
 }    // namespace statemachine::v2

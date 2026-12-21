@@ -142,12 +142,16 @@ StateMachineHandler::StateMachineHandler()
                 if (m_stImuSlot.fuPending.get() && m_stImuSlot.pBuf != nullptr)
                 {
                     // LEFT_HANDED_Y_UP: X = pitch, Y = yaw, Z = roll (matches DriveBoard.cpp:306-308).
-                    const auto vEuler              = m_stImuSlot.pBuf->imu.pose.getEulerAngles(false);
-                    m_stImuSlot.stLatest.bFreshSample = true;
-                    m_stImuSlot.stLatest.dPitchDeg    = vEuler.x;
-                    m_stImuSlot.stLatest.dYawDeg      = vEuler.y;
-                    m_stImuSlot.stLatest.dRollDeg     = vEuler.z;
+                    const auto vEuler                  = m_stImuSlot.pBuf->imu.pose.getEulerAngles(false);
+                    m_stImuSlot.stLatest.bFreshSample  = true;
+                    m_stImuSlot.stLatest.dPitchDeg     = vEuler.x;
+                    m_stImuSlot.stLatest.dYawDeg       = vEuler.y;
+                    m_stImuSlot.stLatest.dRollDeg      = vEuler.z;
                     m_stImuSlot.stLatest.dTimestampSec = m_Clock.NowSeconds();
+                }
+                else
+                {
+                    m_stImuSlot.stLatest.bFreshSample = false;
                 }
                 m_stImuSlot.pBuf.reset();
             }

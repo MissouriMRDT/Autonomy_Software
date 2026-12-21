@@ -154,6 +154,11 @@ namespace statemachine::v2
     void AutoheadDriver::SetWinchEffort(float fEffort)
     {
         const float fSafe = std::isfinite(fEffort) ? std::clamp(fEffort, -1.0f, 1.0f) : 0.0f;
+        if (m_bStowing.load() && fSafe != 0.0f)
+        {
+            LOG_WARNING(logging::g_qSharedLogger, "AutoheadDriver: ignoring non-zero winch effort {} during active safe stow.", fSafe);
+            return;
+        }
         SendCorePacket<float>(autohead_packets::CMD_WINCH_EFFORT, manifest::DataTypes::FLOAT_T, fSafe);
     }
 
@@ -204,7 +209,8 @@ namespace statemachine::v2
 
         if (bArmed)
         {
-            SetWinchEffort(constants::WINCH_RAISE_EFFORT);
+            const float fRaise = std::isfinite(constants::WINCH_RAISE_EFFORT) ? std::clamp(constants::WINCH_RAISE_EFFORT, -1.0f, 1.0f) : 0.0f;
+            SendCorePacket<float>(autohead_packets::CMD_WINCH_EFFORT, manifest::DataTypes::FLOAT_T, fRaise);
             m_cvWake.notify_all();
         }
         else

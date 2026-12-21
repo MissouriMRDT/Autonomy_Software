@@ -144,6 +144,11 @@ namespace statemachine::v2
             int m_nGestureConsecutiveFrames  = 0;
             AstronautPoseGesture m_eDebouncedGesture = AstronautPoseGesture::NONE;
 
+            // Distinct-frame dropped-pick debounce buffer (RunComing).
+            uint64_t m_ullLastDropPickFrameSeq = 0;
+            bool m_bHasDropPickFrameSeq        = false;
+            int m_nDropPickFrames              = 0;
+
             // Follow / Stay tracking.
             double m_dFollowingElapsedS    = 0.0;
             double m_dAstronautTotalMovedM = 0.0;

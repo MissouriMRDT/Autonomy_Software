@@ -199,11 +199,18 @@ namespace statemachine::v2
             }
             if (m_bHasSeenTarget)
             {
-                const double dCurHeadingDeg = stPose.stPose.GetCompassHeading();
-                const double dCoastHeading  = m_bHasLastGeolocated
-                                                  ? geoops::CalculateGeoMeasurement(stPose.stPose.GetGPSCoordinate(), m_stLastGeolocatedPose).dStartRelativeBearing
-                                                  : m_dLastHeadingDeg;
-                m_rDrive.DriveHeading({constants::APPROACH_MARKER_MAX_EFFORT * 0.5, dCoastHeading, dCurHeadingDeg, m_bDriveBackwards});
+                if (m_rSafety.IsObstacleBlocked())
+                {
+                    m_rDrive.Stop();
+                }
+                else
+                {
+                    const double dCurHeadingDeg = stPose.stPose.GetCompassHeading();
+                    const double dCoastHeading  = m_bHasLastGeolocated
+                                                      ? geoops::CalculateGeoMeasurement(stPose.stPose.GetGPSCoordinate(), m_stLastGeolocatedPose).dStartRelativeBearing
+                                                      : m_dLastHeadingDeg;
+                    m_rDrive.DriveHeading({constants::APPROACH_MARKER_MAX_EFFORT * 0.5, dCoastHeading, dCurHeadingDeg, m_bDriveBackwards});
+                }
             }
         }
 

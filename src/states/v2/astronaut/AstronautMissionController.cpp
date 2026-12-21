@@ -71,10 +71,17 @@ namespace statemachine::v2
         m_bHasPoseFrameSeq          = false;
         m_nGestureConsecutiveFrames = 0;
         m_eDebouncedGesture         = AstronautPoseGesture::NONE;
+        m_ullLastDropPickFrameSeq   = 0;
+        m_bHasDropPickFrameSeq      = false;
+        m_nDropPickFrames           = 0;
         m_dFollowingElapsedS        = 0.0;
         m_dAstronautTotalMovedM     = 0.0;
         m_dStationaryElapsedS       = 0.0;
         m_bHasLastPersonDist        = false;
+        if (m_bFollowGpsFaultSent && m_eStatus == AstronautStatusFlag::FAULT)
+        {
+            m_eStatus = AstronautStatusFlag::EXECUTING;
+        }
         m_bFollowGpsWaitActive      = false;
         m_bFollowGpsFaultSent       = false;
         m_dStayStationaryS          = 0.0;
@@ -110,6 +117,9 @@ namespace statemachine::v2
         m_nGestureConsecutiveFrames = 0;
         m_eDebouncedGesture         = AstronautPoseGesture::NONE;
         m_bHasPoseFrameSeq          = false;
+        m_ullLastDropPickFrameSeq   = 0;
+        m_bHasDropPickFrameSeq      = false;
+        m_nDropPickFrames           = 0;
         m_rLighting.PublishAstronautSubState(static_cast<uint8_t>(m_eSubState), static_cast<uint8_t>(m_eStatus));
         m_rLighting.PublishAstronautFeedback(static_cast<uint8_t>(m_eSubState), static_cast<uint8_t>(m_eStatus));
     }
@@ -254,6 +264,12 @@ namespace statemachine::v2
         m_rDrive.Stop();
         m_nGestureConsecutiveFrames = 0;
         m_bHasPoseFrameSeq          = false;
+        m_bHasDropPickFrameSeq      = false;
+        m_nDropPickFrames           = 0;
+        if (m_bFollowGpsFaultSent && m_eStatus == AstronautStatusFlag::FAULT)
+        {
+            m_eStatus = AstronautStatusFlag::EXECUTING;
+        }
         m_bFollowGpsWaitActive      = false;
         m_bFollowGpsFaultSent       = false;
 
@@ -554,7 +570,7 @@ namespace statemachine::v2
         }
         // Preemption into Stay! if CMD_STAY or T-Pose arrives within 3.0 m.
         const bool bStayCmd = optCmd.has_value() && *optCmd == static_cast<uint8_t>(AstronautCommand::CMD_STAY);
-        if (!stDet.bDetected || !std::isfinite(stDet.dDistanceM) || stDet.dDistanceM > astro_ctrl_detail::GESTURE_MAX_RANGE_M)
+        if (!stDet.bDetected || !std::isfinite(stDet.dDistanceM) || stDet.dDistanceM <= 0.0 || stDet.dDistanceM > astro_ctrl_detail::GESTURE_MAX_RANGE_M)
         {
             m_nGestureConsecutiveFrames = 0;
             m_eDebouncedGesture         = AstronautPoseGesture::NONE;
@@ -797,6 +813,18 @@ namespace statemachine::v2
         }
 
         // Stage 2: downward camera centering (ROS REP-103: +x forward, +y left, +omega CCW).
+        if (m_rSafety.IsTiltLimitExceeded(stPose))
+        {
+            m_rDrive.Stop();
+            m_rDispatcher.EnqueueExternalEvent(Event::eTiltLimitExceeded);
+            return;
+        }
+        if (m_bAlignBackwards && m_rSafety.ShouldTriggerCliffReverse())
+        {
+            m_rDrive.Stop();
+            m_rDispatcher.EnqueueEvent(Event::eReverse);
+            return;
+        }
         m_dAlignElapsedS += dDtS;
         if (m_dAlignElapsedS >= constants::FETCH_ALIGN_TIMEOUT_S)
         {
@@ -914,9 +942,9 @@ namespace statemachine::v2
             m_dWinchNoProgressS += dDtS;
         }
 
+        const bool bFreshFault = stTelem.bFresh && (stTelem.unFaultCode != 0 || stTelem.fWinchPositionM >= constants::WINCH_MAX_DEPTH_M);
         const bool bStaleFault = !stTelem.bFresh && m_dWinchElapsedS >= astro_ctrl_detail::WINCH_STALE_GRACE_S;
-        if (bStaleFault || stTelem.unFaultCode != 0 || stTelem.fWinchPositionM >= constants::WINCH_MAX_DEPTH_M ||
-            m_dWinchNoProgressS >= constants::WINCH_STALL_TIMEOUT_S || m_dWinchElapsedS >= astro_ctrl_detail::WINCH_MAX_DEPLOY_S)
+        if (bStaleFault || bFreshFault || m_dWinchNoProgressS >= constants::WINCH_STALL_TIMEOUT_S || m_dWinchElapsedS >= astro_ctrl_detail::WINCH_MAX_DEPLOY_S)
         {
             m_rAutohead.StartSafeStow();
             ++m_nFetchAttempts;
@@ -956,9 +984,9 @@ namespace statemachine::v2
             m_dWinchNoProgressS += dDtS;
         }
 
+        const bool bFreshFault = stTelem.bFresh && stTelem.unFaultCode != 0;
         const bool bStaleFault = !stTelem.bFresh && m_dWinchRaiseElapsedS >= astro_ctrl_detail::WINCH_STALE_GRACE_S;
-        if (bStaleFault || stTelem.unFaultCode != 0 || m_dWinchNoProgressS >= constants::WINCH_STALL_TIMEOUT_S ||
-            m_dWinchRaiseElapsedS >= astro_ctrl_detail::WINCH_MAX_DEPLOY_S)
+        if (bStaleFault || bFreshFault || m_dWinchNoProgressS >= constants::WINCH_STALL_TIMEOUT_S || m_dWinchRaiseElapsedS >= astro_ctrl_detail::WINCH_MAX_DEPLOY_S)
         {
             m_rAutohead.StartSafeStow();
             ++m_nFetchAttempts;
@@ -1023,12 +1051,28 @@ namespace statemachine::v2
             m_rDrive.Stop();
             return;
         }
-        // Dropped-pick autonomous recovery (URC Q&A #30).
-        if (m_bPickSecured && !m_bInjectedPick && m_rPerception.GetDownwardPickDetection().bDetected && m_nFetchAttempts < constants::MAX_FETCH_ATTEMPTS)
+        // Dropped-pick autonomous recovery (URC Q&A #30), debounced on 2 distinct frames.
+        if (m_bPickSecured && !m_bInjectedPick && m_nFetchAttempts < constants::MAX_FETCH_ATTEMPTS)
         {
-            m_bPickSecured = false;
-            PrepareForPickRetry(false);
-            return;
+            const auto stDown = m_rPerception.GetDownwardPickDetection();
+            if (!stDown.bDetected)
+            {
+                m_bHasDropPickFrameSeq = false;
+                m_nDropPickFrames      = 0;
+            }
+            else if (!m_bHasDropPickFrameSeq || stDown.ullFrameSeq != m_ullLastDropPickFrameSeq)
+            {
+                m_bHasDropPickFrameSeq    = true;
+                m_ullLastDropPickFrameSeq = stDown.ullFrameSeq;
+                ++m_nDropPickFrames;
+                if (m_nDropPickFrames >= 2)
+                {
+                    m_bPickSecured = false;
+                    ++m_nFetchAttempts;
+                    PrepareForPickRetry(m_nFetchAttempts >= constants::MAX_FETCH_ATTEMPTS);
+                    return;
+                }
+            }
         }
 
         if (stDet.bDetected && std::isfinite(stDet.dDistanceM) && stDet.dDistanceM > 0.0 && stDet.dDistanceM <= astro_ctrl_detail::COME_VISUAL_SWITCH_M)
@@ -1090,7 +1134,8 @@ namespace statemachine::v2
     {
         m_rDrive.Stop();
         const bool bCmd = optCmd.has_value() && *optCmd == static_cast<uint8_t>(AstronautCommand::CMD_GIVE);
-        const bool bCloseGesture = stDet.bDetected && std::isfinite(stDet.dDistanceM) && stDet.dDistanceM <= astro_ctrl_detail::GESTURE_MAX_RANGE_M &&
+        const bool bCloseGesture = stDet.bDetected && std::isfinite(stDet.dDistanceM) && stDet.dDistanceM > 0.0 &&
+                                   stDet.dDistanceM <= astro_ctrl_detail::GESTURE_MAX_RANGE_M &&
                                    CheckGestureDebounce(stDet, AstronautPoseGesture::HANDS_FORWARD);
         if (bCmd || bCloseGesture)
         {

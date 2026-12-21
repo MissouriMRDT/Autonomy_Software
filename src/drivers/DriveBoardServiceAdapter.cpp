@@ -39,7 +39,7 @@ namespace statemachine::v2
     void DriveBoardServiceAdapter::DriveHeading(const HeadingDriveCmd& stCmd)
     {
         std::lock_guard<std::mutex> lkCmd(m_muCmd);
-        if (m_bAbortLatched.load())
+        if (m_bAbortLatched.load() || !std::isfinite(stCmd.dEffort) || !std::isfinite(stCmd.dGoalHeadingDeg) || !std::isfinite(stCmd.dActualHeadingDeg))
         {
             m_rDriveBoard.SendStop();
             return;

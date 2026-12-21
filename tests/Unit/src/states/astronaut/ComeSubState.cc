@@ -140,10 +140,19 @@ TEST_F(ComeSubStateTest, DroppedPickDuringComeTriggersAutonomousRealignWhenNotIn
     stCtrl.Tick();
     ASSERT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_Coming);
 
-    // Pick appears on ground beneath rover -> autonomous recovery opens gripper and returns to Sub_AligningPick.
-    stAutohead.bGripperClosed             = true;
-    stAutohead.bMagnetEnabled             = true;
-    stPerception.stDownwardPick.bDetected = true;
+    // Pick appears on ground beneath rover -> 1 frame does not trigger; 2 distinct frames trigger autonomous recovery.
+    stAutohead.bGripperClosed               = true;
+    stAutohead.bMagnetEnabled               = true;
+    stPerception.stDownwardPick.bDetected   = true;
+    stPerception.stDownwardPick.ullFrameSeq = 1;
+    stCtrl.Tick();
+    EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_Coming);
+
+    // Same frame sequence repeated must not double-count.
+    stCtrl.Tick();
+    EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_Coming);
+
+    stPerception.stDownwardPick.ullFrameSeq = 2;
     stCtrl.Tick();
     EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_AligningPick);
     EXPECT_FALSE(stCtrl.IsPickSecured());

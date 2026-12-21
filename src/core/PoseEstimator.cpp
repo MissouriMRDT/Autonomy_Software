@@ -43,8 +43,8 @@ namespace statemachine::v2
         stOut.dVelocityMps         = stNav.dVelocityMps;
         stOut.dAngularVelDegPerSec = stNav.dAngularVelDegPerSec;
         stOut.d2DAccuracyM         = (stNav.stGps.d2DAccuracy >= 0.0) ? stNav.stGps.d2DAccuracy : 99.0;
-        stOut.bGpsHealthy          = IsFixTypeHealthy(stNav.stGps.eCoordinateAccuracyFixType) && (stNav.dGpsAgeSec <= constants::GPS_STALE_TIMEOUT_S) &&
-                            (stOut.d2DAccuracyM <= constants::GPS_MAX_HEALTHY_2D_ACCURACY_M);
+        stOut.bGpsHealthy          = IsFixTypeHealthy(stNav.stGps.eCoordinateAccuracyFixType) && (stNav.dGpsAgeSec >= 0.0) &&
+                            (stNav.dGpsAgeSec <= constants::GPS_STALE_TIMEOUT_S) && (stOut.d2DAccuracyM <= constants::GPS_MAX_HEALTHY_2D_ACCURACY_M);
         stOut.bHasRtkFix = stOut.bGpsHealthy && (stOut.d2DAccuracyM <= constants::RTK_FIX_MAX_2D_ACCURACY_M);
 
         double dFusedHeadingDeg = numops::InputAngleModulus(stNav.dHeadingDeg, 0.0, 360.0);
@@ -87,7 +87,7 @@ namespace statemachine::v2
                 const bool bStraightMotion =
                     std::abs(stNav.dVelocityMps) > constants::ZED_REALIGN_VEL_THRESH && std::abs(stNav.dAngularVelDegPerSec) < constants::ZED_REALIGN_ROT_THRESH;
                 const bool bStationaryCompassValid = m_bStationaryHint && constants::NAV_COMPASS_VALID_WHEN_STATIONARY;
-                if (stOut.bGpsHealthy && (bStationaryCompassValid || bStraightMotion))
+                if (stOut.bGpsHealthy && std::isfinite(dFusedHeadingDeg) && std::isfinite(dRawYawDeg) && (bStationaryCompassValid || bStraightMotion))
                 {
                     const double dNewOffsetDeg = numops::InputAngleModulus(dFusedHeadingDeg - dRawYawDeg, 0.0, 360.0);
                     const double dDeltaDeg     = numops::AngularDifference(m_dZedHeadingOffsetDeg, dNewOffsetDeg);
