@@ -273,7 +273,7 @@ namespace controllers
         // Scale target velocity before Velocity PID so turning does not wind up the integrator.
         double dEffectiveTargetMPS = dTargetVelocityMPS * dTurnTaper;
         double dLinearEffort       = 0.0;
-        if (dEffectiveTargetMPS <= 0.0)
+        if (!std::isfinite(dEffectiveTargetMPS) || dEffectiveTargetMPS <= 0.0)
         {
             m_pVelocityPID->Reset();
         }
@@ -583,28 +583,28 @@ namespace controllers
         // Initialize closest-segment tracking state.
         geoops::Waypoint stClosestWaypoint;
         double dClosestDistanceSq = std::numeric_limits<double>::max();
-        const size_t nWaypoints   = m_vReferencePath.size();
+        const size_t siWaypoints  = m_vReferencePath.size();
 
         // Handle empty or single-point reference paths.
-        if (nWaypoints == 0)
+        if (siWaypoints == 0)
         {
             return {stClosestWaypoint, -1};
         }
-        if (nWaypoints == 1)
+        if (siWaypoints == 1)
         {
             return {m_vReferencePath.front(), 0};
         }
 
         // Bound the forward search window to O(1) iterations per loop.
-        const size_t nMaxLookahead = 50;
-        size_t nStart              = static_cast<size_t>(std::max(0, nStartIndex));
-        size_t nEnd                = std::min(nWaypoints - 1, nStart + nMaxLookahead);
+        const size_t siMaxLookahead = 50;
+        size_t siStart              = static_cast<size_t>(std::max(0, nStartIndex));
+        size_t siEnd                = std::min(siWaypoints - 1, siStart + siMaxLookahead);
 
-        int nBestSegmentIndex      = -1;
+        int nBestSegmentIndex = -1;
         geoops::UTMCoordinate stBestProjection;
 
         // Evaluate each segment (A -> B) in the lookahead window and find the closest projection.
-        for (size_t siIter = nStart; siIter < nEnd; ++siIter)
+        for (size_t siIter = siStart; siIter < siEnd; ++siIter)
         {
             const geoops::UTMCoordinate& stA = m_vReferencePath[siIter].GetUTMCoordinate();
             const geoops::UTMCoordinate& stB = m_vReferencePath[siIter + 1].GetUTMCoordinate();
@@ -614,26 +614,26 @@ namespace controllers
             double dSY                   = stB.dNorthing - stA.dNorthing;
             double dPX                   = stCurrentPosition.dEasting - stA.dEasting;
             double dPY                   = stCurrentPosition.dNorthing - stA.dNorthing;
-            double sSegmentLengthSquared = dSX * dSX + dSY * dSY;
+            double dSegmentLengthSquared = dSX * dSX + dSY * dSY;
             // Skip degenerate zero-length segments so they are never selected over valid segments.
-            if (sSegmentLengthSquared < 1e-6)
+            if (dSegmentLengthSquared < 1e-6)
             {
                 continue;
             }
             // Clamp normalized projection t to [0, 1] so the projected point lies on the segment.
-            double dProjT = std::clamp((dPX * dSX + dPY * dSY) / sSegmentLengthSquared, 0.0, 1.0);
+            double dProjT = std::clamp((dPX * dSX + dPY * dSY) / dSegmentLengthSquared, 0.0, 1.0);
 
             // Compute projected point coordinates and squared distance to rover.
-            double dProjX = stA.dEasting + dProjT * dSX;
-            double dProjY = stA.dNorthing + dProjT * dSY;
-            double dx     = stCurrentPosition.dEasting - dProjX;
-            double dy     = stCurrentPosition.dNorthing - dProjY;
-            double distSq = dx * dx + dy * dy;
+            double dProjX  = stA.dEasting + dProjT * dSX;
+            double dProjY  = stA.dNorthing + dProjT * dSY;
+            double dDeltaX = stCurrentPosition.dEasting - dProjX;
+            double dDeltaY = stCurrentPosition.dNorthing - dProjY;
+            double dDistSq = dDeltaX * dDeltaX + dDeltaY * dDeltaY;
 
             // Keep the closest segment projection found so far.
-            if (distSq < dClosestDistanceSq)
+            if (dDistSq < dClosestDistanceSq)
             {
-                dClosestDistanceSq                         = distSq;
+                dClosestDistanceSq                         = dDistSq;
                 nBestSegmentIndex                          = static_cast<int>(siIter);
                 stBestProjection.dEasting                  = dProjX;
                 stBestProjection.dNorthing                 = dProjY;
@@ -645,7 +645,7 @@ namespace controllers
         // Fallback if no valid segment was found within the search window.
         if (nBestSegmentIndex < 0)
         {
-            return {m_vReferencePath.back(), static_cast<int>(nWaypoints - 2)};
+            return {m_vReferencePath.back(), static_cast<int>(siWaypoints - 2)};
         }
 
         // Construct a Waypoint at the projected coordinate, preserving segment metadata.

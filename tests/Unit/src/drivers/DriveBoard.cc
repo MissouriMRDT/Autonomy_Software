@@ -102,65 +102,100 @@ TEST_F(DriveBoardTests, Leaks)
 }
 
 /******************************************************************************
- * @brief Verify that CalculateMove returns near-zero powers with zero speed/heading.
+ * @brief Verify that CalculateMove returns near-zero twist with zero speed/heading.
  *
- * @author Targed (ltklionel@gmail.com)
- * @date 2025-01-31
+ * @author ajbuter (aiden.buter@gmail.com)
+ * @date 2026-12-15
  ******************************************************************************/
 TEST_F(DriveBoardTests, CalculateMove_ZeroSpeedZeroHeading)
 {
-    // Test with eArcadeDrive
-    diffdrive::DrivePowers stArcadeDriveResultPowers = m_pDriveBoard->CalculateMove(0.0, 0.0, 0.0, diffdrive::DifferentialControlMethod::eArcadeDrive);
+    swervedrive::DriveTwist stTwist = m_pDriveBoard->CalculateMove(0.0, 0.0, 0.0);
 
-    // We expect zero drive power when speed & heading are both zero.
-    EXPECT_NEAR(stArcadeDriveResultPowers.dLeftDrivePower, 0.0, 1e-6);
-    EXPECT_NEAR(stArcadeDriveResultPowers.dRightDrivePower, 0.0, 1e-6);
-
-    // Test with eCurvatureDrive
-    diffdrive::DrivePowers stCurvatureDriveResultPowers = m_pDriveBoard->CalculateMove(0.0, 0.0, 0.0, diffdrive::DifferentialControlMethod::eCurvatureDrive);
-
-    // We expect zero drive power when speed & heading are both zero.
-    EXPECT_NEAR(stCurvatureDriveResultPowers.dLeftDrivePower, 0.0, 1e-6);
-    EXPECT_NEAR(stCurvatureDriveResultPowers.dRightDrivePower, 0.0, 1e-6);
+    // We expect zero twist when speed & heading are both zero.
+    EXPECT_NEAR(stTwist.dVx, 0.0, 1e-6);
+    EXPECT_NEAR(stTwist.dVy, 0.0, 1e-6);
+    EXPECT_NEAR(stTwist.dVr, 0.0, 1e-6);
 }
 
 /******************************************************************************
- * @brief Verify that SendDrive sets DrivePowers and GetDrivePowers matches them.
+ * @brief Verify that CalculateHolonomicMove rotates world (East, North) velocities into rover frame.
  *
- * @author Targed (ltklionel@gmail.com)
- * @date 2025-01-31
+ * @author ajbuter (aiden.buter@gmail.com)
+ * @date 2026-12-15
  ******************************************************************************/
-TEST_F(DriveBoardTests, SendDrive_UpdatesDrivePowers)
+TEST_F(DriveBoardTests, CalculateHolonomicMove_WorldToRoverFrame)
 {
-    diffdrive::DrivePowers stPowers;
-    stPowers.dLeftDrivePower  = 0.5;
-    stPowers.dRightDrivePower = -0.5;
+    // Moving East while facing North (0 deg) should command pure right strafe (+vx).
+    swervedrive::DriveTwist stStrafeRight = m_pDriveBoard->CalculateHolonomicMove(1.0, 0.0, 0.0, 0.0);
+    EXPECT_NEAR(stStrafeRight.dVx, 1.0, 1e-6);
+    EXPECT_NEAR(stStrafeRight.dVy, 0.0, 1e-6);
+    EXPECT_NEAR(stStrafeRight.dVr, 0.0, 1e-6);
 
-    m_pDriveBoard->SetMaxDriveEffort(1.0);
-    m_pDriveBoard->SendDrive(stPowers, false);
-
-    // The output drive powers will changed depending on what the drive board effort limits are.
-    diffdrive::DrivePowers stCurrentPowers = m_pDriveBoard->GetDrivePowers();
-    EXPECT_DOUBLE_EQ(stCurrentPowers.dLeftDrivePower, 0.5);
-    EXPECT_DOUBLE_EQ(stCurrentPowers.dRightDrivePower, -0.5);
+    // Moving East while facing East (90 deg) should command pure forward (+vy).
+    swervedrive::DriveTwist stForwardEast = m_pDriveBoard->CalculateHolonomicMove(1.0, 0.0, 90.0, 90.0);
+    EXPECT_NEAR(stForwardEast.dVx, 0.0, 1e-6);
+    EXPECT_NEAR(stForwardEast.dVy, 1.0, 1e-6);
+    EXPECT_NEAR(stForwardEast.dVr, 0.0, 1e-6);
 }
 
 /******************************************************************************
- * @brief Verify that calling SendStop sets the powers to zero.
+ * @brief Verify that SendDrive updates DriveTwist with default 1.0 multiplier and custom effort limits.
  *
- * @author Targed (ltklionel@gmail.com)
- * @date 2025-01-31
+ * @author ajbuter (aiden.buter@gmail.com)
+ * @date 2026-12-15
+ ******************************************************************************/
+TEST_F(DriveBoardTests, SendDrive_UpdatesDriveTwist)
+{
+    swervedrive::DriveTwist stTwist{0.4, 0.8, -0.3};
+
+    // Default multiplier on freshly constructed DriveBoard must be 1.0 (not uninitialized).
+    m_pDriveBoard->SendDrive(stTwist, false);
+    swervedrive::DriveTwist stDefaultTwist = m_pDriveBoard->GetDriveTwist();
+    EXPECT_NEAR(stDefaultTwist.dVx, 0.4, 1e-6);
+    EXPECT_NEAR(stDefaultTwist.dVy, 0.8, 1e-6);
+    EXPECT_NEAR(stDefaultTwist.dVr, -0.3, 1e-6);
+
+    // Effort multiplier scales linear (vx, vy) while leaving rotation (vr) unscaled.
+    m_pDriveBoard->SetMaxDriveEffort(0.5f);
+    m_pDriveBoard->SendDrive(stTwist, false);
+    swervedrive::DriveTwist stScaledTwist = m_pDriveBoard->GetDriveTwist();
+    EXPECT_NEAR(stScaledTwist.dVx, 0.2, 1e-6);
+    EXPECT_NEAR(stScaledTwist.dVy, 0.4, 1e-6);
+    EXPECT_NEAR(stScaledTwist.dVr, -0.3, 1e-6);
+}
+
+/******************************************************************************
+ * @brief Verify that variable drive effort safely falls back to 1.0 when CameraHandler is null.
+ *
+ * @author ajbuter (aiden.buter@gmail.com)
+ * @date 2026-12-15
+ ******************************************************************************/
+TEST_F(DriveBoardTests, SendDrive_VariableEffortSafeWhenCameraNull)
+{
+    swervedrive::DriveTwist stTwist{0.0, 0.6, 0.1};
+    m_pDriveBoard->SendDrive(stTwist, true);
+
+    swervedrive::DriveTwist stCurrentTwist = m_pDriveBoard->GetDriveTwist();
+    EXPECT_NEAR(stCurrentTwist.dVx, 0.0, 1e-6);
+    EXPECT_NEAR(stCurrentTwist.dVy, 0.6, 1e-6);
+    EXPECT_NEAR(stCurrentTwist.dVr, 0.1, 1e-6);
+}
+
+/******************************************************************************
+ * @brief Verify that calling SendStop zeroes all DriveTwist components.
+ *
+ * @author ajbuter (aiden.buter@gmail.com)
+ * @date 2026-12-15
  ******************************************************************************/
 TEST_F(DriveBoardTests, SendStop_StopsTheDrive)
 {
-    diffdrive::DrivePowers stPowers;
-    stPowers.dLeftDrivePower  = 1.0;
-    stPowers.dRightDrivePower = 1.0;
+    swervedrive::DriveTwist stTwist{0.5, 0.8, -0.5};
 
-    m_pDriveBoard->SendDrive(stPowers, false);
+    m_pDriveBoard->SendDrive(stTwist, false);
     m_pDriveBoard->SendStop();
 
-    diffdrive::DrivePowers stCurrentPowers = m_pDriveBoard->GetDrivePowers();
-    EXPECT_DOUBLE_EQ(stCurrentPowers.dLeftDrivePower, 0.0);
-    EXPECT_DOUBLE_EQ(stCurrentPowers.dRightDrivePower, 0.0);
+    swervedrive::DriveTwist stCurrentTwist = m_pDriveBoard->GetDriveTwist();
+    EXPECT_DOUBLE_EQ(stCurrentTwist.dVx, 0.0);
+    EXPECT_DOUBLE_EQ(stCurrentTwist.dVy, 0.0);
+    EXPECT_DOUBLE_EQ(stCurrentTwist.dVr, 0.0);
 }

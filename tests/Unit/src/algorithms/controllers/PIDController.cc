@@ -176,7 +176,7 @@ TEST_F(PIDControllerTests, DerivativeControl)
     const int nTestValuesLength                     = 5;
     const double aActualInput[nTestValuesLength]    = {0.0, 1.0, 2.0, 3.0, -50.0};
     const double aSetpointInput[nTestValuesLength]  = {0.0, 1.0, 1.0, 1.0, -49.5};
-    const double aExpectedOutput[nTestValuesLength] = {0.0, 0.0, 1.0, 1.0, -2.5};
+    const double aExpectedOutput[nTestValuesLength] = {0.0, 0.0, -1.0, -1.0, 2.5};
 
     // Loop through each value and compare inputs and outputs.
     for (int nIter = 0; nIter < nTestValuesLength; ++nIter)
@@ -316,7 +316,7 @@ TEST_F(PIDControllerTests, CheckGainSigns)
     const int nTestValuesLength                     = 5;
     const double aActualInput[nTestValuesLength]    = {0.0, 1.0, 2.0, 3.0, -50.0};
     const double aSetpointInput[nTestValuesLength]  = {0.0, 1.0, 1.0, 1.0, -49.5};
-    const double aExpectedOutput[nTestValuesLength] = {0.0, 0.0, 2.0, 1.0, -9.0};
+    const double aExpectedOutput[nTestValuesLength] = {0.0, 0.0, -2.0, -5.0, -3.0};
 
     // Loop through each value and compare inputs and outputs.
     for (int nIter = 0; nIter < nTestValuesLength; ++nIter)
