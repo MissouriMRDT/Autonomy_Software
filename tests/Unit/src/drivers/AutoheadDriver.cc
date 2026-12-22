@@ -37,7 +37,6 @@ TEST_F(AutoheadDriverTest, FailClosedBootAndPerSignalFreshness)
     EXPECT_FALSE(stDriver.IsStowed());
 
     stDriver.OnWinchPositionSample(0.45f);
-    stDriver.OnGripperCurrentSample(1.8f);
     stDriver.OnHomeSwitchSample(true);
     // Contact sample not yet received -> aggregate bFresh remains false.
     EXPECT_FALSE(stDriver.GetAutoheadTelemetry().bFresh);
@@ -47,13 +46,12 @@ TEST_F(AutoheadDriverTest, FailClosedBootAndPerSignalFreshness)
     auto stTelem = stDriver.GetAutoheadTelemetry();
     EXPECT_TRUE(stTelem.bFresh);
     EXPECT_FLOAT_EQ(stTelem.fWinchPositionM, 0.45f);
-    EXPECT_FLOAT_EQ(stTelem.fGripperCurrentAmps, 1.8f);
     EXPECT_TRUE(stTelem.bHomeSwitch);
     EXPECT_TRUE(stTelem.bContactDetected);
 
     // Refreshing only current must not keep stale home switch "stowed" or aggregate "fresh".
     stClock.Advance(1.5);
-    stDriver.OnGripperCurrentSample(1.2f);
+    stDriver.OnWinchPositionSample(0.40f);
     EXPECT_FALSE(stDriver.GetAutoheadTelemetry().bFresh);
     EXPECT_FALSE(stDriver.IsStowed());
 }

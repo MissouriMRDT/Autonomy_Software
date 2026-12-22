@@ -128,10 +128,10 @@ TEST_F(ComeSubStateTest, DroppedPickDuringComeTriggersAutonomousRealignWhenNotIn
 
     // Perform natural grasp to set m_bPickSecured=true, m_bInjectedPick=false.
     ASSERT_TRUE(stCtrl.JumpToSubState(static_cast<uint8_t>(AstronautSubState::Sub_GraspingPick)));
-    stAutohead.stTelemetry.bFresh              = true;
-    stAutohead.stTelemetry.fGripperCurrentAmps = constants::GRIPPER_CLOSE_CURRENT_AMPS;
-    stAutohead.stTelemetry.bHomeSwitch         = true;
-    stPerception.stDownwardPick.bDetected      = false;
+    stAutohead.stTelemetry.bFresh         = true;
+    stAutohead.stTelemetry.bHomeSwitch    = true;
+    stPerception.stDownwardPick.bDetected = false;
+    stClock.Advance(constants::DROP_SETTLE_TIME_S + 0.1);
     stCtrl.Tick();
     ASSERT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_AwaitingCome);
     ASSERT_TRUE(stCtrl.IsPickSecured());
@@ -142,7 +142,6 @@ TEST_F(ComeSubStateTest, DroppedPickDuringComeTriggersAutonomousRealignWhenNotIn
 
     // Pick appears on ground beneath rover -> 1 frame does not trigger; 2 distinct frames trigger autonomous recovery.
     stAutohead.bGripperClosed               = true;
-    stAutohead.bMagnetEnabled               = true;
     stPerception.stDownwardPick.bDetected   = true;
     stPerception.stDownwardPick.ullFrameSeq = 1;
     stCtrl.Tick();
@@ -157,5 +156,4 @@ TEST_F(ComeSubStateTest, DroppedPickDuringComeTriggersAutonomousRealignWhenNotIn
     EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_AligningPick);
     EXPECT_FALSE(stCtrl.IsPickSecured());
     EXPECT_FALSE(stAutohead.bGripperClosed);
-    EXPECT_FALSE(stAutohead.bMagnetEnabled);
 }

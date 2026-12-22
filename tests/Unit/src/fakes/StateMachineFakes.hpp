@@ -300,13 +300,11 @@ namespace statemachine::v2::fakes
             int nStartSafeStowCount  = 0;
             float fWinchEffort       = 0.0f;
             bool bGripperClosed      = false;
-            bool bMagnetEnabled      = false;
             bool bUnderLightEnabled  = false;
             AutoheadTelemetry stTelemetry{};
 
             void SetWinchEffort(float fEffort) override { fWinchEffort = fEffort; }
             void SetGripperClosed(bool bClosed) override { bGripperClosed = bClosed; }
-            void SetMagnetEnabled(bool bEnabled) override { bMagnetEnabled = bEnabled; }
             void SetUnderLightEnabled(bool bEnabled) override { bUnderLightEnabled = bEnabled; }
             void StartSafeStow() override { ++nStartSafeStowCount; }
             bool IsStowed() const override { return bStowed; }

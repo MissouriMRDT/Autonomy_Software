@@ -161,14 +161,12 @@ TEST_F(RecoveryAndAbortWorkflowTest, AstronautMidWinchAbortSafeStowsAndGatesResu
 
     // Inject Sub_DeployingWinch, then abort mid-lower while unstowed.
     ASSERT_TRUE(stH.Engine().InjectAstronautSubState(static_cast<uint8_t>(AstronautSubState::Sub_DeployingWinch)));
-    stH.stAutohead.bStowed        = false;
-    stH.stAutohead.bMagnetEnabled = true;
+    stH.stAutohead.bStowed            = false;
     stH.stAutohead.bUnderLightEnabled = true;
     stH.Engine().TriggerAbortImmediate();
     stH.Tick();
 
     EXPECT_EQ(stH.Engine().GetCurrentState(), States::eIdle);
-    EXPECT_FALSE(stH.stAutohead.bMagnetEnabled);
     EXPECT_FALSE(stH.stAutohead.bUnderLightEnabled);
     EXPECT_GE(stH.stAutohead.nStartSafeStowCount, 1);
 

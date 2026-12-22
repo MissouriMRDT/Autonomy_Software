@@ -57,7 +57,6 @@ namespace statemachine::v2
     {
         m_rDrive.Stop();
         m_rAutohead.SetWinchEffort(0.0f);
-        m_rAutohead.SetMagnetEnabled(false);
         m_rAutohead.SetUnderLightEnabled(false);
         m_rAutohead.StartSafeStow();
         m_rPerception.CloseDownwardCamera();

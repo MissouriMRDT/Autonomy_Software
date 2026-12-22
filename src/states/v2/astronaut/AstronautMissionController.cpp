@@ -174,7 +174,6 @@ namespace statemachine::v2
         m_rDrive.Stop();
         m_rAutohead.SetWinchEffort(0.0f);
         m_rAutohead.SetGripperClosed(false);
-        m_rAutohead.SetMagnetEnabled(false);
         m_rAutohead.SetUnderLightEnabled(false);
         ResetAlignState();
         m_dWinchElapsedS      = 0.0;
@@ -277,7 +276,6 @@ namespace statemachine::v2
         {
             case AstronautSubState::Sub_DeployingWinch:
                 m_rAutohead.SetWinchEffort(0.0f);
-                m_rAutohead.SetMagnetEnabled(false);
                 m_rAutohead.SetUnderLightEnabled(false);
                 m_rAutohead.StartSafeStow();
                 ResetAlignState();
@@ -287,10 +285,9 @@ namespace statemachine::v2
             {
                 const auto stTelem = m_rAutohead.GetAutoheadTelemetry();
                 m_rAutohead.SetWinchEffort(0.0f);
-                m_rAutohead.SetMagnetEnabled(false);
                 m_rAutohead.SetUnderLightEnabled(false);
                 m_rAutohead.StartSafeStow();
-                if ((stTelem.bFresh && stTelem.bHomeSwitch && stTelem.fGripperCurrentAmps >= constants::GRIPPER_CLOSE_CURRENT_AMPS) || m_bPickSecured)
+                if ((stTelem.bFresh && stTelem.bHomeSwitch && m_dGripperDwellS >= constants::DROP_SETTLE_TIME_S) || m_bPickSecured)
                 {
                     m_bPickSecured = true;
                     TransitionTo(AstronautSubState::Sub_AwaitingCome, AstronautStatusFlag::AWAITING_INPUT);
@@ -303,7 +300,6 @@ namespace statemachine::v2
             }
             case AstronautSubState::Sub_DroppingPick:
                 m_rAutohead.SetWinchEffort(0.0f);
-                m_rAutohead.SetMagnetEnabled(false);
                 m_rAutohead.SetUnderLightEnabled(false);
                 TransitionTo(AstronautSubState::Sub_AwaitingGive, AstronautStatusFlag::RETRYING);
                 break;
@@ -406,7 +402,6 @@ namespace statemachine::v2
             case AstronautSubState::Sub_DeployingWinch:
             case AstronautSubState::Sub_GraspingPick:
                 m_rAutohead.SetWinchEffort(0.0f);
-                m_rAutohead.SetMagnetEnabled(false);
                 m_rAutohead.SetUnderLightEnabled(false);
                 m_rAutohead.StartSafeStow();
                 ResetAlignState();
@@ -421,7 +416,6 @@ namespace statemachine::v2
             case AstronautSubState::Sub_AwaitingGive:
             case AstronautSubState::Sub_DroppingPick:
                 m_rAutohead.SetWinchEffort(0.0f);
-                m_rAutohead.SetMagnetEnabled(false);
                 m_rAutohead.SetUnderLightEnabled(false);
                 m_bPickSecured      = false;
                 m_bInjectedPick     = false;
@@ -452,7 +446,6 @@ namespace statemachine::v2
         }
         m_rDrive.Stop();
         m_rAutohead.SetWinchEffort(0.0f);
-        m_rAutohead.SetMagnetEnabled(false);
         m_rAutohead.SetUnderLightEnabled(false);
         m_dLastTickS            = m_rClock.NowSeconds();
         m_dFollowingElapsedS    = 0.0;
@@ -908,7 +901,6 @@ namespace statemachine::v2
         m_rDrive.Stop();
         m_dWinchElapsedS += dDtS;
         m_rAutohead.SetGripperClosed(false);
-        m_rAutohead.SetMagnetEnabled(true);
         // Pass negative constant directly without inverting sign.
         m_rAutohead.SetWinchEffort(constants::WINCH_LOWER_EFFORT);
 
@@ -960,7 +952,7 @@ namespace statemachine::v2
         m_dGripperDwellS += dDtS;
 
         const auto stTelem = m_rAutohead.GetAutoheadTelemetry();
-        if ((!stTelem.bFresh || stTelem.fGripperCurrentAmps < constants::GRIPPER_CLOSE_CURRENT_AMPS) && m_dGripperDwellS < constants::DROP_SETTLE_TIME_S)
+        if (m_dGripperDwellS < constants::DROP_SETTLE_TIME_S)
         {
             return;
         }
@@ -1142,7 +1134,6 @@ namespace statemachine::v2
             m_dDropElapsedS = 0.0;
             m_dDropClearS   = 0.0;
             m_rAutohead.SetUnderLightEnabled(true);
-            m_rAutohead.SetMagnetEnabled(false);
             m_rAutohead.SetGripperClosed(false);
             TransitionTo(AstronautSubState::Sub_DroppingPick, AstronautStatusFlag::EXECUTING);
         }

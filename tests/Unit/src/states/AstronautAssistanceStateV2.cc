@@ -89,21 +89,21 @@ TEST_F(AstronautAssistanceStateV2Test, PauseRollbackForWinchAndGraspAndResumeSto
     AstronautAssistanceState stState(stWaypoints, stDrive, stPose, stPerception, stSafety, stAutohead, stComms, stLighting, stExec, stClock, stDispatch);
     stState.Enter();
 
-    // Pause in Sub_DeployingWinch disables magnet + light, stows, and rolls back to Sub_AligningPick.
+    // Pause in Sub_DeployingWinch disables light, stows, and rolls back to Sub_AligningPick.
     ASSERT_TRUE(stState.JumpToSubState(static_cast<uint8_t>(AstronautSubState::Sub_DeployingWinch)));
-    stAutohead.bMagnetEnabled     = true;
     stAutohead.bUnderLightEnabled = true;
     stState.Pause();
-    EXPECT_FALSE(stAutohead.bMagnetEnabled);
     EXPECT_FALSE(stAutohead.bUnderLightEnabled);
     EXPECT_GE(stAutohead.nStartSafeStowCount, 1);
     EXPECT_EQ(stState.GetController().GetSubState(), AstronautSubState::Sub_AligningPick);
 
-    // Pause in Sub_GraspingPick with fresh home + current secures pick -> Sub_AwaitingCome.
+    // Pause in Sub_GraspingPick with fresh home + completed close dwell secures pick -> Sub_AwaitingCome.
     ASSERT_TRUE(stState.JumpToSubState(static_cast<uint8_t>(AstronautSubState::Sub_GraspingPick)));
-    stAutohead.stTelemetry.bFresh              = true;
-    stAutohead.stTelemetry.bHomeSwitch         = true;
-    stAutohead.stTelemetry.fGripperCurrentAmps = constants::GRIPPER_CLOSE_CURRENT_AMPS;
+    stAutohead.stTelemetry.bFresh      = true;
+    stAutohead.stTelemetry.bHomeSwitch = false;
+    stClock.Advance(constants::DROP_SETTLE_TIME_S + 0.1);
+    stState.Run();
+    stAutohead.stTelemetry.bHomeSwitch = true;
     stState.Pause();
     EXPECT_TRUE(stState.GetController().IsPickSecured());
     EXPECT_EQ(stState.GetController().GetSubState(), AstronautSubState::Sub_AwaitingCome);
@@ -140,9 +140,8 @@ TEST_F(AstronautAssistanceStateV2Test, PauseGraspWithoutSecuredPickRollsBackAndS
     stState.Enter();
 
     ASSERT_TRUE(stState.JumpToSubState(static_cast<uint8_t>(AstronautSubState::Sub_GraspingPick)));
-    stAutohead.stTelemetry.bFresh              = false;
-    stAutohead.stTelemetry.bHomeSwitch         = true;
-    stAutohead.stTelemetry.fGripperCurrentAmps = constants::GRIPPER_CLOSE_CURRENT_AMPS;
+    stAutohead.stTelemetry.bFresh      = false;
+    stAutohead.stTelemetry.bHomeSwitch = true;
     stState.Pause();
     EXPECT_FALSE(stState.GetController().IsPickSecured());
     EXPECT_EQ(stState.GetController().GetSubState(), AstronautSubState::Sub_AwaitingFetch);

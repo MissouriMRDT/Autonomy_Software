@@ -63,10 +63,9 @@ TEST_F(AstronautAndInjectionWorkflowTest, FullAstronautMissionFollowStayFetchCom
     stH.Tick(0.1);
     EXPECT_EQ(stH.stLighting.unLastSubState, static_cast<uint8_t>(AstronautSubState::Sub_GraspingPick));
 
-    stH.stAutohead.stTelemetry.fGripperCurrentAmps = constants::GRIPPER_CLOSE_CURRENT_AMPS;
-    stH.stAutohead.stTelemetry.bHomeSwitch         = true;
-    stH.stPerception.stDownwardPick.bDetected      = false;
-    stH.Tick(0.1);
+    stH.stAutohead.stTelemetry.bHomeSwitch    = true;
+    stH.stPerception.stDownwardPick.bDetected = false;
+    stH.Tick(constants::DROP_SETTLE_TIME_S + 0.1);
     ASSERT_EQ(stH.stLighting.unLastSubState, static_cast<uint8_t>(AstronautSubState::Sub_AwaitingCome));
 
     // 4. Come: CMD_COME -> visual lock at target standoff -> Sub_AwaitingGive.
@@ -95,10 +94,9 @@ TEST_F(AstronautAndInjectionWorkflowTest, AstronautDroppedPickDuringComeRecovers
     // Natural grasp (clears m_bInjectedPick so dropped-pick recovery stays armed).
     ASSERT_TRUE(stH.Engine().InjectAstronautSubState(static_cast<uint8_t>(AstronautSubState::Sub_GraspingPick)));
     stH.stAutohead.stTelemetry.bFresh              = true;
-    stH.stAutohead.stTelemetry.fGripperCurrentAmps = constants::GRIPPER_CLOSE_CURRENT_AMPS;
-    stH.stAutohead.stTelemetry.bHomeSwitch         = true;
-    stH.stPerception.stDownwardPick.bDetected      = false;
-    stH.Tick(0.1);
+    stH.stAutohead.stTelemetry.bHomeSwitch    = true;
+    stH.stPerception.stDownwardPick.bDetected = false;
+    stH.Tick(constants::DROP_SETTLE_TIME_S + 0.1);
     ASSERT_EQ(stH.stLighting.unLastSubState, static_cast<uint8_t>(AstronautSubState::Sub_AwaitingCome));
 
     stH.stComms.qCommands.push_back(static_cast<uint8_t>(AstronautCommand::CMD_COME));

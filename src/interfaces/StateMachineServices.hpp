@@ -258,7 +258,6 @@ namespace statemachine::v2
             struct AutoheadTelemetry
             {
                     float fWinchPositionM      = 0.0f;
-                    float fGripperCurrentAmps  = 0.0f;
                     bool bHomeSwitch           = true;
                     bool bContactDetected      = false;
                     uint8_t unFaultCode        = 0;
@@ -268,7 +267,6 @@ namespace statemachine::v2
             virtual ~IAutoheadService()                                  = default;
             virtual void SetWinchEffort(float fEffort)                   = 0;
             virtual void SetGripperClosed(bool bClosed)                  = 0;
-            virtual void SetMagnetEnabled(bool bEnabled)                 = 0;
             virtual void SetUnderLightEnabled(bool bEnabled)             = 0;
             virtual void StartSafeStow()                                 = 0;
             virtual bool IsStowed() const                                = 0;

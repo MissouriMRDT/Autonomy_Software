@@ -495,7 +495,6 @@ namespace constants
     extern const float WINCH_RAISE_EFFORT;
     extern const float WINCH_MAX_DEPTH_M;
     extern const double WINCH_STALL_TIMEOUT_S;
-    extern const float GRIPPER_CLOSE_CURRENT_AMPS;
     extern const double DROP_CONFIRM_TIMEOUT_S;
     extern const double DROP_INJECT_TIMEOUT_S;
     extern const double LED_FLASH_HOLD_SECONDS;

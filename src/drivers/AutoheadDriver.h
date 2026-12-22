@@ -31,11 +31,9 @@ namespace statemachine::v2
     {
         constexpr uint16_t CMD_WINCH_EFFORT      = 3020;    // FLOAT_T[1]
         constexpr uint16_t CMD_GRIPPER_CLOSED    = 3021;    // UINT8_T[1]
-        constexpr uint16_t CMD_MAGNET_STATE      = 3022;    // UINT8_T[1]
         constexpr uint16_t CMD_LIGHT_STATE       = 3023;    // UINT8_T[1]
         constexpr uint16_t CMD_STOW_OVERRIDE     = 3025;    // UINT8_T[1]
         constexpr uint16_t TELEM_WINCH_POSITION  = 3120;    // FLOAT_T[1]
-        constexpr uint16_t TELEM_GRIPPER_CURRENT = 3121;    // FLOAT_T[1]
         constexpr uint16_t TELEM_HOME_SWITCH     = 3122;    // UINT8_T[1]
         constexpr uint16_t TELEM_CONTACT_SWITCH  = 3123;    // UINT8_T[1]
         constexpr uint16_t ERR_AUTOHEAD_FAULT    = 3201;    // UINT8_T[1]
@@ -52,7 +50,6 @@ namespace statemachine::v2
 
             void SetWinchEffort(float fEffort) override;
             void SetGripperClosed(bool bClosed) override;
-            void SetMagnetEnabled(bool bEnabled) override;
             void SetUnderLightEnabled(bool bEnabled) override;
             void StartSafeStow() override;
             bool IsStowed() const override;
@@ -60,7 +57,6 @@ namespace statemachine::v2
 
             // Telemetry & override ingestion (also wired to RoveComm callbacks when pUdpNode != nullptr).
             void OnWinchPositionSample(float fDepthM);
-            void OnGripperCurrentSample(float fAmps);
             void OnHomeSwitchSample(bool bHome);
             void OnContactSample(bool bContact);
             void OnFaultSample(uint8_t unFaultCode);
@@ -91,7 +87,6 @@ namespace statemachine::v2
             mutable std::mutex m_muState;
             AutoheadTelemetry m_stTelemetry{};
             double m_dLastPosTimeS     = -1.0;
-            double m_dLastCurrentTimeS = -1.0;
             double m_dLastHomeTimeS    = -1.0;
             double m_dLastContactTimeS = -1.0;
             double m_dLastFaultTimeS   = -1.0;

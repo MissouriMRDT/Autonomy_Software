@@ -44,12 +44,10 @@ TEST_F(GiveSubStateTest, GiveCommandReleasesPickConfirmsClearAndDispatchesComple
     stCtrl.Reset();
     ASSERT_TRUE(stCtrl.JumpToSubState(static_cast<uint8_t>(AstronautSubState::Sub_AwaitingGive)));
 
-    stAutohead.bMagnetEnabled = true;
     stAutohead.bGripperClosed = true;
     stComms.qCommands.push_back(static_cast<uint8_t>(AstronautCommand::CMD_GIVE));
     stCtrl.Tick();
     ASSERT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_DroppingPick);
-    EXPECT_FALSE(stAutohead.bMagnetEnabled);
     EXPECT_FALSE(stAutohead.bGripperClosed);
     EXPECT_TRUE(stAutohead.bUnderLightEnabled);
 
@@ -102,10 +100,8 @@ TEST_F(GiveSubStateTest, InjectedPickUsesDropInjectTimeoutAndPauseRollsBackToAwa
     stCtrl.Tick();
     ASSERT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_DroppingPick);
 
-    // Pause mid-drop rolls back to Sub_AwaitingGive and turns magnet/light off.
-    stAutohead.bMagnetEnabled = true;
+    // Pause mid-drop rolls back to Sub_AwaitingGive and turns light off.
     stCtrl.OnPause();
-    EXPECT_FALSE(stAutohead.bMagnetEnabled);
     EXPECT_FALSE(stAutohead.bUnderLightEnabled);
     EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_AwaitingGive);
 
@@ -181,10 +177,10 @@ TEST_F(GiveSubStateTest, NonInjectedPickWaitsFullDropConfirmTimeout)
 
     // Natural grasp keeps m_bInjectedPick = false.
     ASSERT_TRUE(stCtrl.JumpToSubState(static_cast<uint8_t>(AstronautSubState::Sub_GraspingPick)));
-    stAutohead.stTelemetry.bFresh              = true;
-    stAutohead.stTelemetry.fGripperCurrentAmps = constants::GRIPPER_CLOSE_CURRENT_AMPS;
-    stAutohead.stTelemetry.bHomeSwitch         = true;
-    stPerception.stDownwardPick.bDetected      = false;
+    stAutohead.stTelemetry.bFresh         = true;
+    stAutohead.stTelemetry.bHomeSwitch    = true;
+    stPerception.stDownwardPick.bDetected = false;
+    stClock.Advance(constants::DROP_SETTLE_TIME_S + 0.1);
     stCtrl.Tick();
     ASSERT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_AwaitingCome);
 

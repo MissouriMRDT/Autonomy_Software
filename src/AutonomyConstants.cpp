@@ -489,7 +489,6 @@ namespace constants
     const float WINCH_RAISE_EFFORT                        = 0.60f;
     const float WINCH_MAX_DEPTH_M                         = 1.20f;
     const double WINCH_STALL_TIMEOUT_S                    = 3.0;
-    const float GRIPPER_CLOSE_CURRENT_AMPS                = 1.5f;
     const double DROP_CONFIRM_TIMEOUT_S                   = 4.0;
     const double DROP_INJECT_TIMEOUT_S                    = 1.5;
     const double LED_FLASH_HOLD_SECONDS                   = 3.0;

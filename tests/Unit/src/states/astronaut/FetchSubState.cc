@@ -100,7 +100,6 @@ TEST_F(FetchSubStateTest, CenteringLowersWinchWithNegativeEffortAndHandlesContac
     // Negative WINCH_LOWER_EFFORT passed directly without inverting sign.
     stClock.Advance(0.1);
     stCtrl.Tick();
-    EXPECT_TRUE(stAutohead.bMagnetEnabled);
     EXPECT_FLOAT_EQ(stAutohead.fWinchEffort, constants::WINCH_LOWER_EFFORT);
     EXPECT_LT(stAutohead.fWinchEffort, 0.0f);
 
@@ -111,16 +110,14 @@ TEST_F(FetchSubStateTest, CenteringLowersWinchWithNegativeEffortAndHandlesContac
     stCtrl.Tick();
     ASSERT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_GraspingPick);
 
-    // Gripper closes + homes with pick still visible below -> dropped pick retries without resetting attempt counter.
-    stAutohead.stTelemetry.fGripperCurrentAmps = constants::GRIPPER_CLOSE_CURRENT_AMPS;
-    stAutohead.stTelemetry.bHomeSwitch         = true;
-    stPerception.stDownwardPick.bDetected      = true;
-    stClock.Advance(0.1);
+    // Gripper closes (dwell) + homes with pick still visible below -> dropped pick retries without resetting attempt counter.
+    stAutohead.stTelemetry.bHomeSwitch    = true;
+    stPerception.stDownwardPick.bDetected = true;
+    stClock.Advance(constants::DROP_SETTLE_TIME_S + 0.1);
     stCtrl.Tick();
     EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_AligningPick);
     EXPECT_EQ(stCtrl.GetFetchAttempts(), 1);
     EXPECT_FALSE(stAutohead.bGripperClosed);
-    EXPECT_FALSE(stAutohead.bMagnetEnabled);
     EXPECT_FALSE(stCtrl.IsPickSecured());
 }
 
@@ -208,11 +205,10 @@ TEST_F(FetchSubStateTest, GraspRaiseFaultStaleTelemetryAndSuccessResetAttempts)
 
     // Raise fault inside Sub_GraspingPick stops winch and retries.
     ASSERT_TRUE(stCtrl.JumpToSubState(static_cast<uint8_t>(AstronautSubState::Sub_GraspingPick)));
-    stAutohead.stTelemetry.bFresh              = true;
-    stAutohead.stTelemetry.fGripperCurrentAmps = constants::GRIPPER_CLOSE_CURRENT_AMPS;
-    stAutohead.stTelemetry.bHomeSwitch         = false;
-    stAutohead.stTelemetry.unFaultCode         = 3;
-    stClock.Advance(0.1);
+    stAutohead.stTelemetry.bFresh      = true;
+    stAutohead.stTelemetry.bHomeSwitch = false;
+    stAutohead.stTelemetry.unFaultCode = 3;
+    stClock.Advance(constants::DROP_SETTLE_TIME_S + 0.1);
     stCtrl.Tick();
     EXPECT_FLOAT_EQ(stAutohead.fWinchEffort, 0.0f);
     EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_AligningPick);
@@ -222,6 +218,7 @@ TEST_F(FetchSubStateTest, GraspRaiseFaultStaleTelemetryAndSuccessResetAttempts)
     stAutohead.stTelemetry.bHomeSwitch    = true;
     stPerception.stDownwardPick.bDetected = false;
     ASSERT_TRUE(stCtrl.JumpToSubState(static_cast<uint8_t>(AstronautSubState::Sub_GraspingPick)));
+    stClock.Advance(constants::DROP_SETTLE_TIME_S + 0.1);
     stCtrl.Tick();
     EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_AwaitingCome);
     EXPECT_EQ(stCtrl.GetFetchAttempts(), 0);

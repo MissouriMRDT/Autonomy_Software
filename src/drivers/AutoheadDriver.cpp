@@ -46,16 +46,6 @@ namespace statemachine::v2
                     }
                 },
                 autohead_packets::TELEM_WINCH_POSITION);
-            m_pUdpNode->AddUDPCallback<float>(
-                [pGuard](const rovecomm::RoveCommPacket<float>& stPkt, const sockaddr_in&)
-                {
-                    std::lock_guard<std::mutex> lk(pGuard->mu);
-                    if (pGuard->pOwner != nullptr && !stPkt.vData.empty())
-                    {
-                        pGuard->pOwner->OnGripperCurrentSample(stPkt.vData[0]);
-                    }
-                },
-                autohead_packets::TELEM_GRIPPER_CURRENT);
             m_pUdpNode->AddUDPCallback<uint8_t>(
                 [pGuard](const rovecomm::RoveCommPacket<uint8_t>& stPkt, const sockaddr_in&)
                 {
@@ -167,11 +157,6 @@ namespace statemachine::v2
         SendCorePacket<uint8_t>(autohead_packets::CMD_GRIPPER_CLOSED, manifest::DataTypes::UINT8_T, bClosed ? 1 : 0);
     }
 
-    void AutoheadDriver::SetMagnetEnabled(bool bEnabled)
-    {
-        SendCorePacket<uint8_t>(autohead_packets::CMD_MAGNET_STATE, manifest::DataTypes::UINT8_T, bEnabled ? 1 : 0);
-    }
-
     void AutoheadDriver::SetUnderLightEnabled(bool bEnabled)
     {
         SendCorePacket<uint8_t>(autohead_packets::CMD_LIGHT_STATE, manifest::DataTypes::UINT8_T, bEnabled ? 1 : 0);
@@ -179,7 +164,6 @@ namespace statemachine::v2
 
     void AutoheadDriver::StartSafeStow()
     {
-        SetMagnetEnabled(false);
         SetUnderLightEnabled(false);
 
         bool bArmed    = false;
@@ -233,8 +217,8 @@ namespace statemachine::v2
     {
         std::lock_guard<std::mutex> lkState(m_muState);
         AutoheadTelemetry stCopy = m_stTelemetry;
-        stCopy.bFresh            = IsTimestampFreshLocked(m_dLastPosTimeS) && IsTimestampFreshLocked(m_dLastCurrentTimeS) &&
-                                   IsTimestampFreshLocked(m_dLastHomeTimeS) && IsTimestampFreshLocked(m_dLastContactTimeS);
+        stCopy.bFresh            = IsTimestampFreshLocked(m_dLastPosTimeS) && IsTimestampFreshLocked(m_dLastHomeTimeS) &&
+                                   IsTimestampFreshLocked(m_dLastContactTimeS);
         return stCopy;
     }
 
@@ -243,13 +227,6 @@ namespace statemachine::v2
         std::lock_guard<std::mutex> lkState(m_muState);
         m_stTelemetry.fWinchPositionM = fDepthM;
         m_dLastPosTimeS               = m_rClock.NowSeconds();
-    }
-
-    void AutoheadDriver::OnGripperCurrentSample(float fAmps)
-    {
-        std::lock_guard<std::mutex> lkState(m_muState);
-        m_stTelemetry.fGripperCurrentAmps = fAmps;
-        m_dLastCurrentTimeS               = m_rClock.NowSeconds();
     }
 
     void AutoheadDriver::OnHomeSwitchSample(bool bHome)
