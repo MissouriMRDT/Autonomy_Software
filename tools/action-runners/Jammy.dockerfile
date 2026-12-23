@@ -1,5 +1,5 @@
 # Base Image
-FROM ghcr.io/missourimrdt/autonomy-jammy:2024-11-27-23-04-01
+FROM ghcr.io/missourimrdt/autonomy-jammy:latest
 
 # Install Variables
 ARG UBUNTU_MAJOR="22"
