@@ -29,13 +29,18 @@
 WaypointHandler::WaypointHandler()
 {
     // Set RoveComm callbacks.
-    using namespace manifest::Autonomy::Commands;
-    m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<ADDPOSITIONLEG>([this](const auto& stPacket) { AddPositionLegCallback(stPacket); }));
-    m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<ADDMARKERLEG>([this](const auto& stPacket) { AddMarkerLegCallback(stPacket); }));
-    m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<ADDOBJECTLEG>([this](const auto& stPacket) { AddObjectLegCallback(stPacket); }));
-    m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<ADDOBSTACLE>([this](const auto& stPacket) { AddObstacleCallback(stPacket); }));
-    m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<CLEARWAYPOINTS>([this](const auto& stPacket) { ClearWaypointsCallback(stPacket); }));
-    m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<CLEAROBSTACLES>([this](const auto& stPacket) { ClearObstaclesCallback(stPacket); }));
+    m_vRoveCommCallbacks.push_back(
+        network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::ADDPOSITIONLEG>([this](const auto& stPacket) { AddPositionLegCallback(stPacket); }));
+    m_vRoveCommCallbacks.push_back(
+        network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::ADDMARKERLEG>([this](const auto& stPacket) { AddMarkerLegCallback(stPacket); }));
+    m_vRoveCommCallbacks.push_back(
+        network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::ADDOBJECTLEG>([this](const auto& stPacket) { AddObjectLegCallback(stPacket); }));
+    m_vRoveCommCallbacks.push_back(
+        network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::ADDOBSTACLE>([this](const auto& stPacket) { AddObstacleCallback(stPacket); }));
+    m_vRoveCommCallbacks.push_back(
+        network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::CLEARWAYPOINTS>([this](const auto& stPacket) { ClearWaypointsCallback(stPacket); }));
+    m_vRoveCommCallbacks.push_back(
+        network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::CLEAROBSTACLES>([this](const auto& stPacket) { ClearObstaclesCallback(stPacket); }));
 }
 
 /******************************************************************************
@@ -738,6 +743,7 @@ int WaypointHandler::GetObstaclesCount()
 /******************************************************************************
  * @brief Callback function that is called whenever RoveComm receives new ADDPOSITIONLEG packet.
  *
+ * @param stPacket - The received ADDPOSITIONLEG packet containing the latitude, longitude, and waypoint ID.
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
  * @date 2024-03-03
@@ -765,6 +771,7 @@ void WaypointHandler::AddPositionLegCallback(const rovecomm::RoveCommPacket<doub
 /******************************************************************************
  * @brief Callback function that is called whenever RoveComm receives new ADDMARKERLEG packet.
  *
+ * @param stPacket - The received ADDMARKERLEG packet containing the latitude, longitude, marker ID, and radius.
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
  * @date 2024-03-03
@@ -811,6 +818,7 @@ void WaypointHandler::AddMarkerLegCallback(const rovecomm::RoveCommPacket<double
 /******************************************************************************
  * @brief Callback function that is called whenever RoveComm receives new ADDOBJECTLEG packet.
  *
+ * @param stPacket - The received ADDOBJECTLEG packet containing the latitude, longitude, object ID, and radius.
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
  * @date 2024-03-03
@@ -876,6 +884,7 @@ void WaypointHandler::AddObjectLegCallback(const rovecomm::RoveCommPacket<double
 /******************************************************************************
  * @brief Callback function that is called whenever RoveComm receives new ADDOBSTACLE packet.
  *
+ * @param stPacket - The received ADDOBSTACLE packet containing the latitude, longitude, and radius.
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
  * @date 2025-01-06
@@ -921,6 +930,7 @@ void WaypointHandler::AddObstacleCallback(const rovecomm::RoveCommPacket<double>
 /******************************************************************************
  * @brief Callback function that is called whenever RoveComm receives new CLEARWAYPOINTS packet.
  *
+ * @param stPacket - The received CLEARWAYPOINTS packet. The data is not used.
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
  * @date 2024-03-03
@@ -944,6 +954,7 @@ void WaypointHandler::ClearWaypointsCallback(const rovecomm::RoveCommPacket<uint
 /******************************************************************************
  * @brief Callback function that is called whenever RoveComm receives new CLEAROBSTACLES packet.
  *
+ * @param stPacket - The received CLEAROBSTACLES packet. The data is not used.
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
  * @date 2025-02-19

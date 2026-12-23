@@ -91,6 +91,7 @@ class SIMZEDCam : public ZEDCamera
         /////////////////////////////////////////
 
         std::vector<rovecomm::CallbackHandle> m_vRoveCommCallbacks;    // This object's RoveComm callbacks, cleared in the destructor.
+
         // ZED Camera specific.
 
         std::string m_szCameraPath;

@@ -46,10 +46,10 @@ NavigationBoard::NavigationBoard()
         network::g_pRoveCommUDPNode->Subscribe(stIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);
 
         // Set RoveComm callbacks.
-        using namespace manifest::Nav::Telemetry;
-        m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<GPSLATLONALT>([this](const auto& stPacket) { ProcessGPSData(stPacket); }));
-        // Accuracy has no packet of its own any more: it arrives inside GPSLATLONALT. See ProcessGPSData().
-        m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<COMPASSDATA>([this](const auto& stPacket) { ProcessCompassData(stPacket); }));
+        m_vRoveCommCallbacks.push_back(
+            network::g_pRoveCommUDPNode->On<manifest::Nav::Telemetry::GPSLATLONALT>([this](const auto& stPacket) { ProcessGPSData(stPacket); }));
+        m_vRoveCommCallbacks.push_back(
+            network::g_pRoveCommUDPNode->On<manifest::Nav::Telemetry::COMPASSDATA>([this](const auto& stPacket) { ProcessCompassData(stPacket); }));
     }
 }
 
@@ -399,6 +399,7 @@ bool NavigationBoard::IsOutOfDate()
 /******************************************************************************
  * @brief Callback function that is called whenever RoveComm receives new GPS data.
  *
+ * @param stPacket - The received GPSLATLONALT packet containing the position and accuracy data.
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
  * @date 2024-03-03
@@ -437,8 +438,8 @@ void NavigationBoard::ProcessGPSData(const rovecomm::RoveCommPacket<double>& stP
     // Submit logger message.
     LOG_DEBUG(logging::g_qSharedLogger, "Incoming GPS Data: ({} lat, {} lon, {} alt)", m_stLocation.dLatitude, m_stLocation.dLongitude, m_stLocation.dAltitude);
 
-    // GPSLATLONALT also carries the accuracy and fix data that used to be its own ACCURACYDATA packet. Only use it when the
-    // sender filled it in: a sender that only sends latitude, longitude and altitude leaves the last known accuracy as-is.
+    // GPSLATLONALT also carries the accuracy and fix data. Only use it when the sender filled it in. A sender that only
+    // sends latitude, longitude, and altitude leaves the last known accuracy as-is.
     if (stPacket.vData.size() >= 8)
     {
         this->ProcessAccuracyData(stPacket);
@@ -452,11 +453,9 @@ void NavigationBoard::ProcessGPSData(const rovecomm::RoveCommPacket<double>& stP
  *      HorizontalAccuracy, VerticalAccuracy, HeadingAccuracy, FixType, IsDifferential].
  *      The caller checks the size.
  *
- * @note The manifest used to send accuracy as its own ACCURACYDATA packet with
- *      [2D, 3D, Compass, FixType, Differential]. Horizontal accuracy is the 2D
- *      accuracy, and vertical accuracy is the closest match for the old 3D value,
- *      which is no longer sent. FixType uses u-blox NAV-PVT values, which match
- *      geoops::PositionFixType.
+ * @note Horizontal accuracy is stored as the 2D accuracy. The packet has no 3D
+ *      accuracy, so vertical accuracy is stored as the closest match. FixType uses
+ *      u-blox NAV-PVT values, which match geoops::PositionFixType.
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
  * @date 2024-03-03
@@ -489,6 +488,7 @@ void NavigationBoard::ProcessAccuracyData(const rovecomm::RoveCommPacket<double>
 /******************************************************************************
  * @brief Callback function that is called whenever RoveComm receives new Compass data.
  *
+ * @param stPacket - The received COMPASSDATA packet containing the heading in degrees.
  *
  * @author clayjay3 (claytonraycowen@gmail.com), Jason Pittman (jspencerpittman@gmail.com)
  * @date 2024-03-03

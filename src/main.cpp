@@ -496,9 +496,9 @@ int main()
                 // Check if the index is within bounds of the vector.
                 if (unThreadFPSIndex < vThreadFPSValues.size())
                 {
-                    network::g_pRoveCommUDPNode->Write<manifest::Autonomy::Telemetry::THREADFPS>(    // Send each thread ID and FPS pair to subscribers.
-                        {unThreadFPSIndex + 1,                                                       // Thread enum identifier.
-                         static_cast<uint32_t>(vThreadFPSValues[unThreadFPSIndex])});                // Current FPS value.
+                    // Send the thread enum identifier and its current FPS value to all subscribers.
+                    network::g_pRoveCommUDPNode->Write<manifest::Autonomy::Telemetry::THREADFPS>(
+                        {unThreadFPSIndex + 1, static_cast<uint32_t>(vThreadFPSValues[unThreadFPSIndex])});
                     // Increment the index for the next iteration.
                     unThreadFPSIndex++;
                 }

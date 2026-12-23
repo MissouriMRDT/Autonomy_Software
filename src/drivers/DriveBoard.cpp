@@ -52,20 +52,8 @@ DriveBoard::DriveBoard()
     // Set RoveComm callbacks.
     if (network::g_pRoveCommUDPNode)
     {
-        m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::SETMAXSPEED>(
-            [this](const auto& stPacket)
-            {
-                // Clamp the incoming multiplier to [0.0, 1.0].
-                float fClampedMultiplier = std::clamp(std::fabs(stPacket.vData[0]), 0.0f, 1.0f);
-                // Update member variable.
-                {
-                    std::unique_lock<std::shared_mutex> lkDriveEffortLock(m_muDriveEffortMutex);
-                    m_fDriveEffortMultiplier = fClampedMultiplier;
-                }
-
-                // Submit logger message.
-                LOG_NOTICE(logging::g_qSharedLogger, "Incoming SETMAXSPEED: {}", fClampedMultiplier);
-            }));
+        m_vRoveCommCallbacks.push_back(
+            network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::SETMAXSPEED>([this](const auto& stPacket) { SetMaxSpeedCallback(stPacket); }));
     }
 }
 
@@ -246,7 +234,7 @@ void DriveBoard::SendDrive(const diffdrive::DrivePowers& stDrivePowers, const bo
         // Send packet.
         const rovecomm::RoveCommPacket<float> stPacket = rovecomm::CreatePacket<manifest::Core::Commands::DRIVELEFTRIGHT>(
             {static_cast<float>(m_stDrivePowers.dLeftDrivePower), static_cast<float>(m_stDrivePowers.dRightDrivePower)});
-        // Send to the board and to every subscriber, as development's SendUDPPacket() did.
+        // Send to the board and to every subscriber.
         network::g_pRoveCommUDPNode->WriteTo(stPacket, stIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);
         network::g_pRoveCommUDPNode->Write(stPacket);
     }
@@ -275,7 +263,7 @@ void DriveBoard::SendStop()
     {
         const rovecomm::RoveCommPacket<float> stPacket = rovecomm::CreatePacket<manifest::Core::Commands::DRIVELEFTRIGHT>(
             {static_cast<float>(m_stDrivePowers.dLeftDrivePower), static_cast<float>(m_stDrivePowers.dRightDrivePower)});
-        // Send to the board and to every subscriber, as development's SendUDPPacket() did.
+        // Send to the board and to every subscriber.
         network::g_pRoveCommUDPNode->WriteTo(stPacket, stIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);
         network::g_pRoveCommUDPNode->Write(stPacket);
     }
@@ -379,4 +367,26 @@ float DriveBoard::GetMaxDriveEffort() const
     // Return the current max drive effort multiplier.
     std::shared_lock<std::shared_mutex> lkDriveEffortLock(m_muDriveEffortMutex);
     return m_fDriveEffortMultiplier;
+}
+
+/******************************************************************************
+ * @brief Callback function that is called whenever RoveComm receives a new SETMAXSPEED packet.
+ *
+ * @param stPacket - The received SETMAXSPEED packet containing the drive effort multiplier.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2024-03-03
+ ******************************************************************************/
+void DriveBoard::SetMaxSpeedCallback(const rovecomm::RoveCommPacket<float>& stPacket)
+{
+    // Clamp the incoming multiplier to [0.0, 1.0].
+    float fClampedMultiplier = std::clamp(std::fabs(stPacket.vData[0]), 0.0f, 1.0f);
+    // Update member variable.
+    {
+        std::unique_lock<std::shared_mutex> lkDriveEffortLock(m_muDriveEffortMutex);
+        m_fDriveEffortMultiplier = fClampedMultiplier;
+    }
+
+    // Submit logger message.
+    LOG_NOTICE(logging::g_qSharedLogger, "Incoming SETMAXSPEED: {}", fClampedMultiplier);
 }

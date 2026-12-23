@@ -90,5 +90,7 @@ class DriveBoard
         /////////////////////////////////////////
         // Declare private methods.
         /////////////////////////////////////////
+
+        void SetMaxSpeedCallback(const rovecomm::RoveCommPacket<float>& stPacket);
 };
 #endif

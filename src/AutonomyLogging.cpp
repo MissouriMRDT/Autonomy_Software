@@ -331,6 +331,15 @@ namespace logging
         }
     }
 
+    /******************************************************************************
+     * @brief Callback function that is called whenever RoveComm receives a new SETLOGGINGLEVELS packet.
+     *      A requested level is only applied if it is at or above the minimum level set in the constants.
+     *
+     * @param stPacket - The received SETLOGGINGLEVELS packet containing the console and file logging levels.
+     *
+     * @author Eli Byrd (edbgkk@mst.edu)
+     * @date 2024-08-17
+     ******************************************************************************/
     void SetLoggingLevelsCallback(const rovecomm::RoveCommPacket<uint8_t>& stPacket)
     {
         // Convert Minimum Permitted Console Level to Integer Value

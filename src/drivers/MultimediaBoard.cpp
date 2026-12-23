@@ -102,7 +102,9 @@ void MultimediaBoard::SendLightingState(MultimediaBoardLightingState eState)
         }
         default:
         {
-            throw std::invalid_argument("Unknown lighting state");
+            // Construct a RoveComm packet with the lighting data.
+            stCorePacket = rovecomm::CreatePacket<manifest::Core::Commands::LEDRGB>({0, 0, 0});
+            break;
         }
     }
 
@@ -111,7 +113,7 @@ void MultimediaBoard::SendLightingState(MultimediaBoardLightingState eState)
     // Send multimedia board lighting state to board over RoveComm.
     if (network::g_pRoveCommUDPNode)
     {
-        // Send each packet to the board and to every subscriber, as development's SendUDPPacket() did.
+        // Send each packet to the board and to every subscriber.
         network::g_pRoveCommUDPNode->WriteTo(stCorePacket, stIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);
         network::g_pRoveCommUDPNode->Write(stCorePacket);
         network::g_pRoveCommUDPNode->WriteTo(stTelemPacket, stIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);
@@ -141,7 +143,7 @@ void MultimediaBoard::SendRGB(RGB stRGBVal)
     {
         const rovecomm::RoveCommPacket<uint8_t> stPacket = rovecomm::CreatePacket<manifest::Core::Commands::LEDRGB>(
             {static_cast<uint8_t>(stRGBVal.dRed), static_cast<uint8_t>(stRGBVal.dGreen), static_cast<uint8_t>(stRGBVal.dBlue)});
-        // Send to the board and to every subscriber, as development's SendUDPPacket() did.
+        // Send to the board and to every subscriber.
         network::g_pRoveCommUDPNode->WriteTo(stPacket, stIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);
         network::g_pRoveCommUDPNode->Write(stPacket);
     }

@@ -860,6 +860,8 @@ bool SIMZEDCam::GetPositionalTrackingEnabled()
  * @brief Callback function to process incoming IMU data from RoveComm for the SIM ZED Camera.
  *      Normally, this data would come from the physical ZED camera's IMU over USB,
  *
+ * @param stPacket - The received IMU packet containing the acceleration, angular velocity, and
+ *      orientation quaternion.
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
  * @date 2025-11-19

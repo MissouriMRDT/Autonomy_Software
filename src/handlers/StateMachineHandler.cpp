@@ -29,10 +29,12 @@ StateMachineHandler::StateMachineHandler()
     network::g_pRoveCommUDPNode->Subscribe(manifest::PMS::IP_ADDRESS, constants::ROVECOMM_OUTGOING_UDP_PORT);
 
     // Set RoveComm Node callbacks.
-    using namespace manifest::Autonomy::Commands;
-    m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<STARTAUTONOMY>([this](const auto& stPacket) { AutonomyStartCallback(stPacket); }));
-    m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<DISABLEAUTONOMY>([this](const auto& stPacket) { AutonomyStopCallback(stPacket); }));
-    m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<CLEARWAYPOINTS>([this](const auto& stPacket) { ClearWaypointsCallback(stPacket); }));
+    m_vRoveCommCallbacks.push_back(
+        network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::STARTAUTONOMY>([this](const auto& stPacket) { AutonomyStartCallback(stPacket); }));
+    m_vRoveCommCallbacks.push_back(
+        network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::DISABLEAUTONOMY>([this](const auto& stPacket) { AutonomyStopCallback(stPacket); }));
+    m_vRoveCommCallbacks.push_back(
+        network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::CLEARWAYPOINTS>([this](const auto& stPacket) { ClearWaypointsCallback(stPacket); }));
     m_vRoveCommCallbacks.push_back(
         network::g_pRoveCommUDPNode->On<manifest::PMS::Telemetry::CURRENTANDVOLTAGE>([this](const auto& stPacket) { PMSCellVoltageCallback(stPacket); }));
 
@@ -503,6 +505,7 @@ void StateMachineHandler::RealignZEDHeading(const double dNewActualHeading, cons
  * @brief Callback function used to trigger the start of autonomy. No matter what
  *      state we are in, signal a StartAutonomy Event.
  *
+ * @param stPacket - The received STARTAUTONOMY packet. The data is not used.
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
  * @date 2024-03-15
@@ -523,6 +526,7 @@ void StateMachineHandler::AutonomyStartCallback(const rovecomm::RoveCommPacket<u
  * @brief Callback function used to trigger autonomy to stop. No matter what
  *      state we are in, signal an Abort Event.
  *
+ * @param stPacket - The received DISABLEAUTONOMY packet. The data is not used.
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
  * @date 2024-03-15
@@ -542,6 +546,7 @@ void StateMachineHandler::AutonomyStopCallback(const rovecomm::RoveCommPacket<ui
 /******************************************************************************
  * @brief Callback function that is called whenever RoveComm receives new CLEARWAYPOINTS packet.
  *
+ * @param stPacket - The received CLEARWAYPOINTS packet. The data is not used.
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
  * @date 2024-03-03
@@ -578,6 +583,8 @@ void StateMachineHandler::ClearWaypointsCallback(const rovecomm::RoveCommPacket<
  * @brief Callback function used to force autonomy into Idle state if battery voltage gets too low.
  *      No matter what state we are in, signal an Abort Event.
  *
+ * @param stPacket - The received CURRENTANDVOLTAGE packet. The first 6 values are currents and
+ *      the last 6 values are cell voltages.
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
  * @date 2024-04-04
@@ -589,6 +596,7 @@ void StateMachineHandler::PMSCellVoltageCallback(const rovecomm::RoveCommPacket<
     int nValidCellVoltageValues = 0;
 
     // Loop through voltage values and average all of the valid ones.
+    // The first 6 values in the packet are currents, so start at the first cell voltage.
     for (int nIter = 6; nIter < stPacket.GetDataCount(); ++nIter)
     {
         // Check if the voltage values is greater than at least 0.1.

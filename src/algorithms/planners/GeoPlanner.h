@@ -218,6 +218,8 @@ namespace pathplanners
             void FillGridHoles();
             int FindNearestValidCell(int nStartIndex) const;
             double EuclideanDistance(double dEasting1, double dNorthing1, double dEasting2, double dNorthing2) const;
+            void MinTravScoreCallback(const rovecomm::RoveCommPacket<float>& stPacket);
+            void BetaBiasCallback(const rovecomm::RoveCommPacket<float>& stPacket);
 
             /******************************************************************************
              * @brief Inline helper to convert 2D grid coordinates to a 1D vector index.
@@ -250,6 +252,7 @@ namespace pathplanners
             ////////////////////////////////////
             // Private member variables.
             ////////////////////////////////////
+
             std::vector<rovecomm::CallbackHandle> m_vRoveCommCallbacks;    // This object's RoveComm callbacks, cleared in the destructor.
 
             // Extracted algorithmic magic numbers / Configurable parameters
