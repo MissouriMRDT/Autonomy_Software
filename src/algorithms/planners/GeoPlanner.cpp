@@ -80,8 +80,10 @@ namespace pathplanners
         // Bind RoveComm UDP Node network callbacks if available.
         if (network::g_pRoveCommUDPNode != nullptr)
         {
-            network::g_pRoveCommUDPNode->AddUDPCallback<float>(fnMinTravScoreCallback, manifest::Autonomy::COMMANDS.find("SETMINTRAVSCORE")->second.DATA_ID);
-            network::g_pRoveCommUDPNode->AddUDPCallback<float>(fnBetaBiasCallback, manifest::Autonomy::COMMANDS.find("SETBETABIAS")->second.DATA_ID);
+            m_vRoveCommCallbacks.push_back(
+                network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::SETMINTRAVSCORE>([this](const auto& stPacket) { MinTravScoreCallback(stPacket); }));
+            m_vRoveCommCallbacks.push_back(
+                network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::SETBETABIAS>([this](const auto& stPacket) { BetaBiasCallback(stPacket); }));
         }
 
         LOG_INFO(logging::g_qSharedLogger, "GeoPlanner initialized successfully with a defined tile fetch size of {} meters.", std::to_string(m_dTileSize));
@@ -95,7 +97,15 @@ namespace pathplanners
      ******************************************************************************/
     GeoPlanner::~GeoPlanner()
     {
-        // Smart pointers and standard containers clean themselves up automatically.
+        // Unregister this object's RoveComm callbacks before anything they touch is torn down. Clear() waits for a
+        // callback that is already running, so once this returns none can reach this object.
+        if (network::g_pRoveCommUDPNode != nullptr)
+        {
+            for (const rovecomm::CallbackHandle& stHandle : m_vRoveCommCallbacks)
+            {
+                network::g_pRoveCommUDPNode->Clear(stHandle);
+            }
+        }
     }
 
     /******************************************************************************
@@ -865,5 +875,48 @@ namespace pathplanners
         double dDiffY = dNorthing1 - dNorthing2;
 
         return std::sqrt(dDiffX * dDiffX + dDiffY * dDiffY);
+    }
+
+    /******************************************************************************
+     * @brief Callback function used to set the minimum travel score for path planning.
+     *
+     * @param stPacket - The received SETMINTRAVSCORE packet containing the new minimum travel score.
+     *
+     * @author clayjay3 (claytonraycowen@gmail.com)
+     * @date 2024-04-04
+     ******************************************************************************/
+    void GeoPlanner::MinTravScoreCallback(const rovecomm::RoveCommPacket<float>& stPacket)
+    {
+        // Extract minimum travel score from incoming packet.
+        if (stPacket.vData.size() > 0)
+        {
+            m_dMinTravScore = static_cast<double>(stPacket.vData[0]);
+            this->ClearGeoCache();
+
+            // Submit logger message.
+            LOG_NOTICE(logging::g_qSharedLogger,
+                       "Incoming Packet: Setting GeoPlanner minimum travel score to {}. The tile cache has also been cleared.",
+                       this->m_dMinTravScore);
+        }
+    }
+
+    /******************************************************************************
+     * @brief Callback function used to set the beta bias for travel scores in path planning.
+     *
+     * @param stPacket - The received SETBETABIAS packet containing the new beta bias.
+     *
+     * @author clayjay3 (claytonraycowen@gmail.com)
+     * @date 2024-04-04
+     ******************************************************************************/
+    void GeoPlanner::BetaBiasCallback(const rovecomm::RoveCommPacket<float>& stPacket)
+    {
+        // Extract beta bias from incoming packet.
+        if (stPacket.vData.size() > 0)
+        {
+            m_dBeta = static_cast<double>(stPacket.vData[0]);
+
+            // Submit logger message.
+            LOG_NOTICE(logging::g_qSharedLogger, "Incoming Packet: Setting GeoPlanner beta bias to {}", this->m_dBeta);
+        }
     }
 }    // namespace pathplanners
