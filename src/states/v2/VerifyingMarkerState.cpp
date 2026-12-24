@@ -21,18 +21,10 @@ namespace statemachine::v2
                                                ILightingAndTelemetryService& rLighting,
                                                IClock& rClock,
                                                IEventDispatcher& rDispatcher,
-                                               LegRetryContext& rLegRetries)
-        : StateBase(States::eVerifyingMarker),
-          m_rWaypoints(rWaypoints),
-          m_rPerception(rPerception),
-          m_rDrive(rDrive),
-          m_rSafety(rSafety),
-          m_rLighting(rLighting),
-          m_rClock(rClock),
-          m_rDispatcher(rDispatcher),
-          m_rLegRetries(rLegRetries)
-    {
-    }
+                                               LegRetryContext& rLegRetries) :
+        StateBase(States::eVerifyingMarker), m_rWaypoints(rWaypoints), m_rPerception(rPerception), m_rDrive(rDrive), m_rSafety(rSafety), m_rLighting(rLighting),
+        m_rClock(rClock), m_rDispatcher(rDispatcher), m_rLegRetries(rLegRetries)
+    {}
 
     void VerifyingMarkerState::ApplyStationaryProfile()
     {
@@ -100,7 +92,7 @@ namespace statemachine::v2
         const auto stDet = m_rPerception.GetBestTargetMarker(m_stGoalWaypoint.nID);
         if (stDet.bDetected && std::isfinite(stDet.dCameraDistanceM) && stDet.dCameraDistanceM > 0.0)
         {
-            const double dOffM = stDet.bFromRearCam ? constants::CAMERA_TO_REAR_BUMPER_OFFSET_M : constants::CAMERA_TO_FRONT_BUMPER_OFFSET_M;
+            const double dOffM        = stDet.bFromRearCam ? constants::CAMERA_TO_REAR_BUMPER_OFFSET_M : constants::CAMERA_TO_FRONT_BUMPER_OFFSET_M;
             const double dBumperDistM = stDet.dCameraDistanceM - dOffM;
             m_bRecentlyVisible        = true;
             if (dBumperDistM > constants::VERIFY_MARKER_MAX_BUMPER_DIST_M)
@@ -133,9 +125,7 @@ namespace statemachine::v2
     {
         switch (eEvent)
         {
-            case Event::eVerifyingComplete:
-                m_rWaypoints.PopNextWaypoint();
-                return (m_rWaypoints.GetWaypointCount() > 0) ? States::eNavigating : States::eIdle;
+            case Event::eVerifyingComplete: m_rWaypoints.PopNextWaypoint(); return (m_rWaypoints.GetWaypointCount() > 0) ? States::eNavigating : States::eIdle;
             case Event::eVerifyingFailed:
                 m_rLighting.SetLighting(MultimediaBoard::MultimediaBoardLightingState::eAutonomy);
                 ++m_rLegRetries.nVerifyRetries;

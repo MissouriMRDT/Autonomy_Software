@@ -18,10 +18,9 @@
 
 namespace statemachine::v2
 {
-    PoseEstimator::PoseEstimator(IClock& rClock, NavReader fnReadNav, ImuReader fnReadImu, bool bSimMode)
-        : m_rClock(rClock), m_fnReadNav(std::move(fnReadNav)), m_fnReadImu(std::move(fnReadImu)), m_bSimMode(bSimMode)
-    {
-    }
+    PoseEstimator::PoseEstimator(IClock& rClock, NavReader fnReadNav, ImuReader fnReadImu, bool bSimMode) :
+        m_rClock(rClock), m_fnReadNav(std::move(fnReadNav)), m_fnReadImu(std::move(fnReadImu)), m_bSimMode(bSimMode)
+    {}
 
     bool PoseEstimator::IsFixTypeHealthy(geoops::PositionFixType eFixType)
     {
@@ -44,10 +43,10 @@ namespace statemachine::v2
         stOut.dAngularVelDegPerSec = stNav.dAngularVelDegPerSec;
         stOut.d2DAccuracyM         = (stNav.stGps.d2DAccuracy >= 0.0) ? stNav.stGps.d2DAccuracy : 99.0;
         stOut.bGpsHealthy          = IsFixTypeHealthy(stNav.stGps.eCoordinateAccuracyFixType) && (stNav.dGpsAgeSec >= 0.0) &&
-                            (stNav.dGpsAgeSec <= constants::GPS_STALE_TIMEOUT_S) && (stOut.d2DAccuracyM <= constants::GPS_MAX_HEALTHY_2D_ACCURACY_M);
-        stOut.bHasRtkFix = stOut.bGpsHealthy && (stOut.d2DAccuracyM <= constants::RTK_FIX_MAX_2D_ACCURACY_M);
+                                     (stNav.dGpsAgeSec <= constants::GPS_STALE_TIMEOUT_S) && (stOut.d2DAccuracyM <= constants::GPS_MAX_HEALTHY_2D_ACCURACY_M);
+        stOut.bHasRtkFix           = stOut.bGpsHealthy && (stOut.d2DAccuracyM <= constants::RTK_FIX_MAX_2D_ACCURACY_M);
 
-        double dFusedHeadingDeg = numops::InputAngleModulus(stNav.dHeadingDeg, 0.0, 360.0);
+        double dFusedHeadingDeg    = numops::InputAngleModulus(stNav.dHeadingDeg, 0.0, 360.0);
 
         // StateMachineHandler.cpp:384 skips ZED IMU fusion in MODE_SIM: report healthy with flat roll/pitch fallback.
         if (m_bSimMode)
@@ -82,7 +81,7 @@ namespace statemachine::v2
 
             if (stOut.bImuHealthy)
             {
-                m_bOutageLogged = false;
+                m_bOutageLogged         = false;
                 const double dRawYawDeg = numops::InputAngleModulus(stImu.dYawDeg, 0.0, 360.0);
                 const bool bStraightMotion =
                     std::abs(stNav.dVelocityMps) > constants::ZED_REALIGN_VEL_THRESH && std::abs(stNav.dAngularVelDegPerSec) < constants::ZED_REALIGN_ROT_THRESH;
@@ -93,10 +92,7 @@ namespace statemachine::v2
                     const double dDeltaDeg     = numops::AngularDifference(m_dZedHeadingOffsetDeg, dNewOffsetDeg);
                     if (std::abs(dDeltaDeg) >= constants::ZED_REALIGN_ROT_THRESH)
                     {
-                        LOG_NOTICE(logging::g_qSharedLogger,
-                                   "PoseEstimator: ZED heading offset realigned by {} deg (new offset {} deg).",
-                                   dDeltaDeg,
-                                   dNewOffsetDeg);
+                        LOG_NOTICE(logging::g_qSharedLogger, "PoseEstimator: ZED heading offset realigned by {} deg (new offset {} deg).", dDeltaDeg, dNewOffsetDeg);
                     }
                     m_dZedHeadingOffsetDeg = dNewOffsetDeg;
                 }

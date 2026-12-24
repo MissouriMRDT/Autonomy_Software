@@ -21,6 +21,7 @@ class IdleStateV2Test : public TestingBase<IdleStateV2Test>
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 

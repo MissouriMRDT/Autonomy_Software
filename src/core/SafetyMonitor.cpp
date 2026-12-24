@@ -122,9 +122,7 @@ namespace statemachine::v2
         return m_stProviders.fnEvalSlopeDeg(stPose, dTargetHeadingDeg, dRangeM);
     }
 
-    IDriveService::ChassisTwist SafetyMonitor::ComputeSafeLateralSwerve(const geoops::RoverPose& stPose,
-                                                                        const geoops::GPSCoordinate& stTarget,
-                                                                        double dEffort) const
+    IDriveService::ChassisTwist SafetyMonitor::ComputeSafeLateralSwerve(const geoops::RoverPose& stPose, const geoops::GPSCoordinate& stTarget, double dEffort) const
     {
         if (!m_stProviders.fnComputeSwerve)
         {

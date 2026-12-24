@@ -21,6 +21,7 @@ class FetchSubStateTest : public TestingBase<FetchSubStateTest>
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 
@@ -37,8 +38,8 @@ TEST_F(FetchSubStateTest, ParkedOverPickSkipsStage1AndUsesRep103HolonomicAndDiff
     FakeClock stClock;
     FakeEventDispatcher stDispatch;
 
-    stPose.stSnapshot.stPose      = geoops::RoverPose(geoops::GPSCoordinate(37.9500, -91.7700), 0.0);
-    stPose.stSnapshot.bGpsHealthy = true;
+    stPose.stSnapshot.stPose               = geoops::RoverPose(geoops::GPSCoordinate(37.9500, -91.7700), 0.0);
+    stPose.stSnapshot.bGpsHealthy          = true;
 
     stPerception.stDownwardPick.bDetected  = true;
     stPerception.stDownwardPick.dOffsetXMm = 50.0;    // Rover right -> negative REP-103 vy.

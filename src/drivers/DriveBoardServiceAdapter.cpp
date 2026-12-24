@@ -15,10 +15,7 @@
 
 namespace statemachine::v2
 {
-    DriveBoardServiceAdapter::DriveBoardServiceAdapter(DriveBoard& rDriveBoard, IPoseService* pPoseService)
-        : m_rDriveBoard(rDriveBoard), m_pPoseService(pPoseService)
-    {
-    }
+    DriveBoardServiceAdapter::DriveBoardServiceAdapter(DriveBoard& rDriveBoard, IPoseService* pPoseService) : m_rDriveBoard(rDriveBoard), m_pPoseService(pPoseService) {}
 
     double DriveBoardServiceAdapter::ApplyImuOutageCap(double dEffort) const
     {
@@ -44,9 +41,12 @@ namespace statemachine::v2
             m_rDriveBoard.SendStop();
             return;
         }
-        const double dCappedEffort = ApplyImuOutageCap(stCmd.dEffort);
-        const diffdrive::DrivePowers stPowers =
-            m_rDriveBoard.CalculateMove(dCappedEffort, stCmd.dGoalHeadingDeg, stCmd.dActualHeadingDeg, diffdrive::DifferentialControlMethod::eArcadeDrive, stCmd.bBackwards);
+        const double dCappedEffort            = ApplyImuOutageCap(stCmd.dEffort);
+        const diffdrive::DrivePowers stPowers = m_rDriveBoard.CalculateMove(dCappedEffort,
+                                                                            stCmd.dGoalHeadingDeg,
+                                                                            stCmd.dActualHeadingDeg,
+                                                                            diffdrive::DifferentialControlMethod::eArcadeDrive,
+                                                                            stCmd.bBackwards);
         // Disable DriveBoard::VariableDriveEffort (ZED-IMU slope damping) when driving through adapter.
         m_rDriveBoard.SendDrive(stPowers, false);
     }
@@ -70,9 +70,9 @@ namespace statemachine::v2
         const double dLeftMps  = stTwist.dVxMps - stTwist.dOmegaRadPerSec * dHalfTrack;
         const double dRightMps = stTwist.dVxMps + stTwist.dOmegaRadPerSec * dHalfTrack;
 
-        double dLeftEffort   = dLeftMps / constants::DIFF_DRIVE_MAX_SPEED_MPS;
-        double dRightEffort  = dRightMps / constants::DIFF_DRIVE_MAX_SPEED_MPS;
-        const double dMaxMag = std::max(std::abs(dLeftEffort), std::abs(dRightEffort));
+        double dLeftEffort     = dLeftMps / constants::DIFF_DRIVE_MAX_SPEED_MPS;
+        double dRightEffort    = dRightMps / constants::DIFF_DRIVE_MAX_SPEED_MPS;
+        const double dMaxMag   = std::max(std::abs(dLeftEffort), std::abs(dRightEffort));
         if (dMaxMag > dCappedMax && dMaxMag > 0.0)
         {
             const double dScale = dCappedMax / dMaxMag;

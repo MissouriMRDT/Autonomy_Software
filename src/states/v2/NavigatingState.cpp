@@ -19,21 +19,11 @@ namespace statemachine::v2
                                      IClock& rClock,
                                      IEventDispatcher& rDispatcher,
                                      ILightingAndTelemetryService& rLighting,
-                                     LegRetryContext& rLegRetries)
-        : StateBase(States::eNavigating),
-          m_rPathExecutor(rPathExecutor),
-          m_rWaypoints(rWaypoints),
-          m_rPose(rPose),
-          m_rPerception(rPerception),
-          m_rDrive(rDrive),
-          m_rSafety(rSafety),
-          m_rClock(rClock),
-          m_rDispatcher(rDispatcher),
-          m_rLighting(rLighting),
-          m_rLegRetries(rLegRetries),
-          m_StuckDetector(constants::NAVIGATING_STUCK_CHECK_ATTEMPTS, constants::NAVIGATING_STUCK_CHECK_INTERVAL, &m_rClock)
-    {
-    }
+                                     LegRetryContext& rLegRetries) :
+        StateBase(States::eNavigating), m_rPathExecutor(rPathExecutor), m_rWaypoints(rWaypoints), m_rPose(rPose), m_rPerception(rPerception), m_rDrive(rDrive),
+        m_rSafety(rSafety), m_rClock(rClock), m_rDispatcher(rDispatcher), m_rLighting(rLighting), m_rLegRetries(rLegRetries),
+        m_StuckDetector(constants::NAVIGATING_STUCK_CHECK_ATTEMPTS, constants::NAVIGATING_STUCK_CHECK_INTERVAL, &m_rClock)
+    {}
 
     double NavigatingState::GoalRadiusFor(geoops::WaypointType eType)
     {
@@ -178,8 +168,7 @@ namespace statemachine::v2
         {
             m_rDrive.Stop();
             if (optGoal->eType == geoops::WaypointType::eNavigationWaypoint &&
-                optGoal->nID == static_cast<int>(manifest::Autonomy::AUTONOMYWAYPOINTTYPES::CONTINUOUSNAVIGATE) &&
-                m_rWaypoints.GetWaypointCount() > 1)
+                optGoal->nID == static_cast<int>(manifest::Autonomy::AUTONOMYWAYPOINTTYPES::CONTINUOUSNAVIGATE) && m_rWaypoints.GetWaypointCount() > 1)
             {
                 m_rWaypoints.PopNextWaypoint();
                 m_rDispatcher.EnqueueEvent(Event::eNewWaypoint);

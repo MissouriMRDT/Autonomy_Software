@@ -23,7 +23,9 @@ namespace statemachine::v2::fakes
     {
         public:
             double dNowS = 0.0;
+
             double NowSeconds() const override { return dNowS; }
+
             void Advance(double dDeltaS) { dNowS += dDeltaS; }
     };
 
@@ -32,21 +34,23 @@ namespace statemachine::v2::fakes
         public:
             std::vector<Event> vInternal;
             std::vector<Event> vExternal;
+
             void EnqueueEvent(Event eEvent) override { vInternal.push_back(eEvent); }
+
             void EnqueueExternalEvent(Event eEvent) override { vExternal.push_back(eEvent); }
     };
 
     class FakeDriveService final : public IDriveService
     {
         public:
-            int nStopCount                  = 0;
-            int nDriveHeadingCount          = 0;
-            int nDriveTwistCount            = 0;
-            bool bSupportsHolonomicStrafe   = false;
-            bool bAbortLatched              = false;
+            int nStopCount                = 0;
+            int nDriveHeadingCount        = 0;
+            int nDriveTwistCount          = 0;
+            bool bSupportsHolonomicStrafe = false;
+            bool bAbortLatched            = false;
             HeadingDriveCmd stLastHeadingCmd{};
             ChassisTwist stLastTwistCmd{};
-            double dLastTwistMaxEffort      = 0.0;
+            double dLastTwistMaxEffort = 0.0;
 
             void DriveHeading(const HeadingDriveCmd& stCmd) override
             {
@@ -72,8 +76,11 @@ namespace statemachine::v2::fakes
             }
 
             bool SupportsHolonomicStrafe() const override { return bSupportsHolonomicStrafe; }
+
             void Stop() override { ++nStopCount; }
+
             void SetAbortLatched(bool bLatched) override { bAbortLatched = bLatched; }
+
             bool IsAbortLatched() const override { return bAbortLatched; }
     };
 
@@ -82,7 +89,9 @@ namespace statemachine::v2::fakes
         public:
             PoseSnapshot stSnapshot{};
             bool bStationaryHint = false;
+
             PoseSnapshot GetPose() const override { return stSnapshot; }
+
             void SetStationaryHint(bool bStationary) override { bStationaryHint = bStationary; }
     };
 
@@ -140,6 +149,7 @@ namespace statemachine::v2::fakes
             }
 
             size_t GetWaypointCount() const override { return qWaypoints.size(); }
+
             uint64_t GetObstacleRevision() const override { return ullObstacleRev; }
 
             std::vector<geoops::Waypoint> GetObstacles() const override
@@ -189,12 +199,15 @@ namespace statemachine::v2::fakes
             }
 
             void OnPause() override { ++nPauseCount; }
+
             void OnResume() override { ++nResumeCount; }
+
             void Reset() override
             {
                 ++nResetCount;
                 vPathSnapshot.clear();
             }
+
             std::vector<geoops::Waypoint> GetActivePathSnapshot() const override { return vPathSnapshot; }
     };
 
@@ -212,15 +225,21 @@ namespace statemachine::v2::fakes
                 (void) nTagId;
                 return stMarker;
             }
+
             PersonDetection GetAstronautDetection() const override { return stPerson; }
+
             PickDetection GetFrontPickDetection() const override { return stFrontPick; }
+
             PickDetection GetDownwardPickDetection() const override { return stDownwardPick; }
+
             bool OpenDownwardCamera() override
             {
                 bDownwardOpen = true;
                 return true;
             }
+
             void CloseDownwardCamera() override { bDownwardOpen = false; }
+
             void SaveDetectionOverlay(const std::string& szTag) override { (void) szTag; }
     };
 
@@ -228,22 +247,27 @@ namespace statemachine::v2::fakes
     {
         public:
             SafetyProfile stLastProfile{};
-            bool bCliffReverse   = false;
-            bool bTiltExceeded   = false;
+            bool bCliffReverse    = false;
+            bool bTiltExceeded    = false;
             bool bObstacleBlocked = false;
-            double dSlopeDeg     = 0.0;
-            double dMinFrontM    = 99.0;
+            double dSlopeDeg      = 0.0;
+            double dMinFrontM     = 99.0;
             std::vector<geoops::Waypoint> vLocalObstacles;
 
             void ApplySafetyProfile(const SafetyProfile& stProfile) override { stLastProfile = stProfile; }
+
             bool ShouldTriggerCliffReverse() const override { return bCliffReverse; }
+
             bool IsTiltLimitExceeded(const IPoseService::PoseSnapshot& stPose) const override
             {
                 (void) stPose;
                 return bTiltExceeded;
             }
+
             bool IsObstacleBlocked() const override { return bObstacleBlocked; }
+
             std::vector<geoops::Waypoint> GetLocalObstacles() const override { return vLocalObstacles; }
+
             double EvaluateVectorSlopeDeg(const geoops::RoverPose& stPose, double dTargetHeadingDeg, double dRangeM) const override
             {
                 (void) stPose;
@@ -251,14 +275,14 @@ namespace statemachine::v2::fakes
                 (void) dRangeM;
                 return dSlopeDeg;
             }
-            IDriveService::ChassisTwist ComputeSafeLateralSwerve(const geoops::RoverPose& stPose,
-                                                                 const geoops::GPSCoordinate& stTarget,
-                                                                 double dEffort) const override
+
+            IDriveService::ChassisTwist ComputeSafeLateralSwerve(const geoops::RoverPose& stPose, const geoops::GPSCoordinate& stTarget, double dEffort) const override
             {
                 (void) stPose;
                 (void) stTarget;
                 return {dEffort, 0.0, 0.0};
             }
+
             double GetMinFrontObstacleDistanceM() const override { return dMinFrontM; }
     };
 
@@ -274,17 +298,20 @@ namespace statemachine::v2::fakes
             uint8_t unLastStatusFlag                                    = 0;
 
             void SetLighting(MultimediaBoard::MultimediaBoardLightingState eState) override { eLastLighting = eState; }
+
             void PublishState(States eState) override
             {
                 eLastPublishedState = eState;
                 ++nStatePublishCount;
             }
+
             void PublishAstronautSubState(uint8_t unSubState, uint8_t unStatusFlag) override
             {
                 unLastSubState   = unSubState;
                 unLastStatusFlag = unStatusFlag;
                 ++nAstronautSubStateCount;
             }
+
             void PublishAstronautFeedback(uint8_t unSubState, uint8_t unStatusFlag) override
             {
                 unLastSubState   = unSubState;
@@ -296,18 +323,23 @@ namespace statemachine::v2::fakes
     class FakeAutoheadService final : public IAutoheadService
     {
         public:
-            bool bStowed             = true;
-            int nStartSafeStowCount  = 0;
-            float fWinchEffort       = 0.0f;
-            bool bGripperClosed      = false;
-            bool bUnderLightEnabled  = false;
+            bool bStowed            = true;
+            int nStartSafeStowCount = 0;
+            float fWinchEffort      = 0.0f;
+            bool bGripperClosed     = false;
+            bool bUnderLightEnabled = false;
             AutoheadTelemetry stTelemetry{};
 
             void SetWinchEffort(float fEffort) override { fWinchEffort = fEffort; }
+
             void SetGripperClosed(bool bClosed) override { bGripperClosed = bClosed; }
+
             void SetUnderLightEnabled(bool bEnabled) override { bUnderLightEnabled = bEnabled; }
+
             void StartSafeStow() override { ++nStartSafeStowCount; }
+
             bool IsStowed() const override { return bStowed; }
+
             AutoheadTelemetry GetAutoheadTelemetry() const override { return stTelemetry; }
     };
 
@@ -316,6 +348,7 @@ namespace statemachine::v2::fakes
         public:
             std::deque<uint8_t> qCommands;
             std::optional<geoops::GPSCoordinate> optAstronautGps;
+
             std::optional<uint8_t> PollAstronautCommand() override
             {
                 if (qCommands.empty())
@@ -326,6 +359,7 @@ namespace statemachine::v2::fakes
                 qCommands.pop_front();
                 return unCmd;
             }
+
             std::optional<geoops::GPSCoordinate> GetAstronautGPS() const override { return optAstronautGps; }
     };
 }    // namespace statemachine::v2::fakes

@@ -23,19 +23,11 @@ namespace statemachine::v2
                                                    ISafetyService& rSafety,
                                                    IClock& rClock,
                                                    IEventDispatcher& rDispatcher,
-                                                   LegRetryContext& rLegRetries)
-        : StateBase(States::eApproachingMarker),
-          m_rWaypoints(rWaypoints),
-          m_rPose(rPose),
-          m_rPerception(rPerception),
-          m_rDrive(rDrive),
-          m_rSafety(rSafety),
-          m_rClock(rClock),
-          m_rDispatcher(rDispatcher),
-          m_rLegRetries(rLegRetries),
-          m_StuckDetector(constants::APPROACH_MARKER_STUCK_CHECK_ATTEMPTS, constants::APPROACH_MARKER_STUCK_CHECK_INTERVAL, &m_rClock)
-    {
-    }
+                                                   LegRetryContext& rLegRetries) :
+        StateBase(States::eApproachingMarker), m_rWaypoints(rWaypoints), m_rPose(rPose), m_rPerception(rPerception), m_rDrive(rDrive), m_rSafety(rSafety),
+        m_rClock(rClock), m_rDispatcher(rDispatcher), m_rLegRetries(rLegRetries),
+        m_StuckDetector(constants::APPROACH_MARKER_STUCK_CHECK_ATTEMPTS, constants::APPROACH_MARKER_STUCK_CHECK_INTERVAL, &m_rClock)
+    {}
 
     void ApproachingMarkerState::ApplyApproachProfile()
     {
@@ -89,7 +81,7 @@ namespace statemachine::v2
         const double dDtS  = std::max(0.0, dNowS - m_dLastTickSec);
         m_dLastTickSec     = dNowS;
 
-        const auto stPose = m_rPose.GetPose();
+        const auto stPose  = m_rPose.GetPose();
         if (m_rSafety.IsTiltLimitExceeded(stPose))
         {
             m_rDrive.Stop();
@@ -131,8 +123,7 @@ namespace statemachine::v2
 
         if (m_stGoalWaypoint.dRadius > 0.0)
         {
-            const double dDistFromGoal =
-                geoops::CalculateGeoMeasurement(stPose.stPose.GetGPSCoordinate(), m_stGoalWaypoint.GetGPSCoordinate()).dDistanceMeters;
+            const double dDistFromGoal = geoops::CalculateGeoMeasurement(stPose.stPose.GetGPSCoordinate(), m_stGoalWaypoint.GetGPSCoordinate()).dDistanceMeters;
             if (dDistFromGoal > m_stGoalWaypoint.dRadius)
             {
                 m_rDrive.Stop();
@@ -145,10 +136,10 @@ namespace statemachine::v2
         // Treat non-finite or <= 0.0 depth as invalid/unseen so -offset cannot trigger false arrival.
         if (stDet.bDetected && std::isfinite(stDet.dCameraDistanceM) && stDet.dCameraDistanceM > 0.0)
         {
-            m_dActiveLostTimeS = 0.0;
-            m_bHasSeenTarget   = true;
-            m_bDriveBackwards  = stDet.bFromRearCam;
-            const double dOffM = stDet.bFromRearCam ? constants::CAMERA_TO_REAR_BUMPER_OFFSET_M : constants::CAMERA_TO_FRONT_BUMPER_OFFSET_M;
+            m_dActiveLostTimeS        = 0.0;
+            m_bHasSeenTarget          = true;
+            m_bDriveBackwards         = stDet.bFromRearCam;
+            const double dOffM        = stDet.bFromRearCam ? constants::CAMERA_TO_REAR_BUMPER_OFFSET_M : constants::CAMERA_TO_FRONT_BUMPER_OFFSET_M;
             const double dBumperDistM = stDet.dCameraDistanceM - dOffM;
             if (stDet.bHasGeolocatedPose)
             {

@@ -27,9 +27,12 @@ namespace statemachine::v2
 
             void DriveHeading(const HeadingDriveCmd& stCmd) override;
             void DriveTwist(const ChassisTwist& stTwist, double dMaxEffort) override;
+
             bool SupportsHolonomicStrafe() const override { return false; }
+
             void Stop() override;
             void SetAbortLatched(bool bLatched) override;
+
             bool IsAbortLatched() const override { return m_bAbortLatched.load(); }
 
         private:

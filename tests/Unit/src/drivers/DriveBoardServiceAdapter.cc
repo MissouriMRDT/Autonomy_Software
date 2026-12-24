@@ -21,6 +21,7 @@ class DriveBoardServiceAdapterTest : public TestingBase<DriveBoardServiceAdapter
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 

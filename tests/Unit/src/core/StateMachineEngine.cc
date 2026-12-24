@@ -33,11 +33,17 @@ namespace sm_engine_test
             std::map<Event, States> mapTransitions;
 
             explicit MockState(States eState) : StateBase(eState) {}
+
             void Enter() override { ++nEnterCount; }
+
             void Pause() override { ++nPauseCount; }
+
             void Resume() override { ++nResumeCount; }
+
             void Exit() override { ++nExitCount; }
+
             void Run() override { ++nRunCount; }
+
             bool CanSuspendForFault(Event eFault) const override
             {
                 if (GetState() == States::eStuck)
@@ -47,7 +53,9 @@ namespace sm_engine_test
                 (void) eFault;
                 return bCanSuspend;
             }
+
             bool IsRecoveryState() const override { return bIsRecovery; }
+
             States TriggerEvent(Event eEvent) override
             {
                 const auto it = mapTransitions.find(eEvent);
@@ -66,37 +74,37 @@ namespace sm_engine_test
                 auto pState = std::make_shared<MockState>(eState);
                 if (eState == States::eIdle)
                 {
-                    pState->bCanSuspend                       = false;
-                    pState->mapTransitions[Event::eStart]     = States::eNavigating;
+                    pState->bCanSuspend                   = false;
+                    pState->mapTransitions[Event::eStart] = States::eNavigating;
                 }
                 else if (eState == States::eNavigating)
                 {
-                    pState->bCanSuspend                              = bNextCanSuspend;
-                    pState->mapTransitions[Event::eStuck]            = States::eStuck;
-                    pState->mapTransitions[Event::eReverse]          = States::eReversing;
-                    pState->mapTransitions[Event::eMarkerSeen]       = States::eApproachingMarker;
-                    pState->mapTransitions[Event::eNewWaypoint]      = States::eNavigating;
+                    pState->bCanSuspend                                  = bNextCanSuspend;
+                    pState->mapTransitions[Event::eStuck]                = States::eStuck;
+                    pState->mapTransitions[Event::eReverse]              = States::eReversing;
+                    pState->mapTransitions[Event::eMarkerSeen]           = States::eApproachingMarker;
+                    pState->mapTransitions[Event::eNewWaypoint]          = States::eNavigating;
                     pState->mapTransitions[Event::eReachedGpsCoordinate] = States::eVerifyingPosition;
                 }
                 else if (eState == States::eReversing)
                 {
-                    pState->bIsRecovery                              = true;
-                    pState->bCanSuspend                              = false;
-                    pState->mapTransitions[Event::eStuck]            = States::eStuck;
-                    pState->mapTransitions[Event::eReverseComplete]  = States::eNavigating;
-                    pState->mapTransitions[Event::eReverseFailed]    = States::eStuck;
+                    pState->bIsRecovery                             = true;
+                    pState->bCanSuspend                             = false;
+                    pState->mapTransitions[Event::eStuck]           = States::eStuck;
+                    pState->mapTransitions[Event::eReverseComplete] = States::eNavigating;
+                    pState->mapTransitions[Event::eReverseFailed]   = States::eStuck;
                 }
                 else if (eState == States::eStuck)
                 {
-                    pState->bIsRecovery                       = true;
-                    pState->bCanSuspend                       = true;
-                    pState->mapTransitions[Event::eReverse]   = States::eReversing;
-                    pState->mapTransitions[Event::eUnstuck]   = States::eNavigating;
+                    pState->bIsRecovery                     = true;
+                    pState->bCanSuspend                     = true;
+                    pState->mapTransitions[Event::eReverse] = States::eReversing;
+                    pState->mapTransitions[Event::eUnstuck] = States::eNavigating;
                 }
                 else if (eState == States::eAstronautAssistance)
                 {
-                    pState->bCanSuspend                     = bNextCanSuspend;
-                    pState->mapTransitions[Event::eStuck]   = States::eStuck;
+                    pState->bCanSuspend                   = bNextCanSuspend;
+                    pState->mapTransitions[Event::eStuck] = States::eStuck;
                 }
                 vCreated.push_back(pState);
                 return pState;

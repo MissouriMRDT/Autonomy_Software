@@ -20,15 +20,10 @@ namespace statemachine::v2
                                                        ILightingAndTelemetryService& rLighting,
                                                        IPathExecutor& rPathExecutor,
                                                        IClock& rClock,
-                                                       IEventDispatcher& rDispatcher)
-        : StateBase(States::eAstronautAssistance),
-          m_rWaypoints(rWaypoints),
-          m_rDrive(rDrive),
-          m_rPerception(rPerception),
-          m_rAutohead(rAutohead),
-          m_Controller(rDrive, rPose, rPerception, rSafety, rAutohead, rComms, rLighting, rPathExecutor, rClock, rDispatcher)
-    {
-    }
+                                                       IEventDispatcher& rDispatcher) :
+        StateBase(States::eAstronautAssistance), m_rWaypoints(rWaypoints), m_rDrive(rDrive), m_rPerception(rPerception), m_rAutohead(rAutohead),
+        m_Controller(rDrive, rPose, rPerception, rSafety, rAutohead, rComms, rLighting, rPathExecutor, rClock, rDispatcher)
+    {}
 
     void AstronautAssistanceState::Enter()
     {
@@ -81,9 +76,7 @@ namespace statemachine::v2
     {
         switch (eEvent)
         {
-            case Event::eAstronautMissionComplete:
-                m_rWaypoints.PopNextWaypoint();
-                return (m_rWaypoints.GetWaypointCount() > 0) ? States::eNavigating : States::eIdle;
+            case Event::eAstronautMissionComplete: m_rWaypoints.PopNextWaypoint(); return (m_rWaypoints.GetWaypointCount() > 0) ? States::eNavigating : States::eIdle;
             case Event::eStuck: return States::eStuck;
             case Event::eReverse: return States::eReversing;
             case Event::eAbort: return States::eIdle;

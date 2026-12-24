@@ -90,8 +90,8 @@ namespace statemachine::v2
     class IAstronautSubStateInjectable
     {
         public:
-            virtual ~IAstronautSubStateInjectable()     = default;
-            virtual bool JumpToSubState(uint8_t unSub)  = 0;
+            virtual ~IAstronautSubStateInjectable()    = default;
+            virtual bool JumpToSubState(uint8_t unSub) = 0;
     };
 
     /******************************************************************************
@@ -107,22 +107,30 @@ namespace statemachine::v2
 
         public:
             explicit StateBase(States eState) : m_eState(eState), m_szStateName(StateToString(eState)) {}
+
             virtual ~StateBase() = default;
 
             virtual void Enter() {}
+
             virtual void Pause() {}
+
             virtual void Resume() {}
+
             virtual void Exit() {}
-            virtual void Run()                         = 0;
-            virtual States TriggerEvent(Event eEvent)  = 0;
+
+            virtual void Run()                        = 0;
+            virtual States TriggerEvent(Event eEvent) = 0;
+
             virtual bool CanSuspendForFault(Event eFault) const
             {
                 (void) eFault;
                 return true;
             }
+
             virtual bool IsRecoveryState() const { return false; }
 
             States GetState() const { return m_eState; }
+
             virtual std::string ToString() const { return m_szStateName; }
     };
 }    // namespace statemachine::v2

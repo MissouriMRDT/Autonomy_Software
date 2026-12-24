@@ -41,8 +41,7 @@ namespace statemachine::v2
             std::vector<geoops::Waypoint> GetActivePathSnapshot() const override;
 
         private:
-            std::vector<geoops::Waypoint> FilterObstaclesContainingGoal(const std::vector<geoops::Waypoint>& vObstacles,
-                                                                        const geoops::Waypoint& stGoal) const;
+            std::vector<geoops::Waypoint> FilterObstaclesContainingGoal(const std::vector<geoops::Waypoint>& vObstacles, const geoops::Waypoint& stGoal) const;
             bool ExecutePlan(const geoops::RoverPose& stPose, const geoops::Waypoint& stGoal);
 
             IGeoPlanner& m_rPlanner;

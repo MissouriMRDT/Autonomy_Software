@@ -21,6 +21,7 @@ class RecoveryAndAbortWorkflowTest : public TestingBase<RecoveryAndAbortWorkflow
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 
@@ -112,7 +113,7 @@ TEST_F(RecoveryAndAbortWorkflowTest, CliffReverseCommitsObstacleAndTriggersRepla
     ASSERT_EQ(stH.Engine().GetCurrentState(), States::eNavigating);
     const uint64_t ullRevBefore = stH.stWaypoints.GetObstacleRevision();
 
-    stH.stSafety.bCliffReverse = true;
+    stH.stSafety.bCliffReverse  = true;
     stH.Tick();
     ASSERT_EQ(stH.Engine().GetCurrentState(), States::eReversing);
     stH.stSafety.bCliffReverse = false;

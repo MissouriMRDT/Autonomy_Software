@@ -21,6 +21,7 @@ class ReversingStateV2Test : public TestingBase<ReversingStateV2Test>
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 

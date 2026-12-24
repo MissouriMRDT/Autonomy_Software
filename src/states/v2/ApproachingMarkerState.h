@@ -47,15 +47,15 @@ namespace statemachine::v2
 
             TimeIntervalBasedStuckDetector m_StuckDetector;
             geoops::Waypoint m_stGoalWaypoint{};
-            double m_dActiveLostTimeS     = 0.0;
-            double m_dLastTickSec         = 0.0;
-            double m_dLastHeadingDeg      = 0.0;
-            bool m_bHasSeenTarget         = false;
-            bool m_bHasLastGeolocated     = false;
-            bool m_bDriveBackwards        = false;
+            double m_dActiveLostTimeS = 0.0;
+            double m_dLastTickSec     = 0.0;
+            double m_dLastHeadingDeg  = 0.0;
+            bool m_bHasSeenTarget     = false;
+            bool m_bHasLastGeolocated = false;
+            bool m_bDriveBackwards    = false;
             geoops::GPSCoordinate m_stLastGeolocatedPose{};
-            bool m_bGpsWaitActive         = false;
-            double m_dGpsWaitStartSec     = 0.0;
+            bool m_bGpsWaitActive     = false;
+            double m_dGpsWaitStartSec = 0.0;
     };
 }    // namespace statemachine::v2
 

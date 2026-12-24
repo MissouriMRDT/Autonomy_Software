@@ -21,6 +21,7 @@ class AstronautAssistanceStateV2Test : public TestingBase<AstronautAssistanceSta
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 
@@ -109,8 +110,8 @@ TEST_F(AstronautAssistanceStateV2Test, PauseRollbackForWinchAndGraspAndResumeSto
     EXPECT_EQ(stState.GetController().GetSubState(), AstronautSubState::Sub_AwaitingCome);
 
     // Resume is gated while autohead is not stowed.
-    stAutohead.bStowed          = false;
-    stLighting.eLastLighting    = MultimediaBoard::MultimediaBoardLightingState::eOff;
+    stAutohead.bStowed       = false;
+    stLighting.eLastLighting = MultimediaBoard::MultimediaBoardLightingState::eOff;
     stState.Resume();
     EXPECT_EQ(stLighting.eLastLighting, MultimediaBoard::MultimediaBoardLightingState::eOff);
 

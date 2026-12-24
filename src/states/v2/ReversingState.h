@@ -33,7 +33,9 @@ namespace statemachine::v2
             void Exit() override;
             void Run() override;
             States TriggerEvent(Event eEvent) override;
+
             bool IsRecoveryState() const override { return true; }
+
             bool CanSuspendForFault(Event eFault) const override
             {
                 (void) eFault;

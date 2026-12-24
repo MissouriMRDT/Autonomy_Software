@@ -15,16 +15,10 @@ namespace statemachine::v2
                          IWaypointService& rWaypoints,
                          ISafetyService& rSafety,
                          ILightingAndTelemetryService& rLighting,
-                         bool bEnteredViaAbort)
-        : StateBase(States::eIdle),
-          m_rDrive(rDrive),
-          m_rPose(rPose),
-          m_rWaypoints(rWaypoints),
-          m_rSafety(rSafety),
-          m_rLighting(rLighting),
-          m_bEnteredViaAbort(bEnteredViaAbort)
-    {
-    }
+                         bool bEnteredViaAbort) :
+        StateBase(States::eIdle), m_rDrive(rDrive), m_rPose(rPose), m_rWaypoints(rWaypoints), m_rSafety(rSafety), m_rLighting(rLighting),
+        m_bEnteredViaAbort(bEnteredViaAbort)
+    {}
 
     void IdleState::Enter()
     {

@@ -19,6 +19,7 @@ class StanleyPathFollowerAdapterTest : public TestingBase<StanleyPathFollowerAda
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 
@@ -57,7 +58,7 @@ TEST_F(StanleyPathFollowerAdapterTest, IndexesAgainstDownsampledBSplinePath)
 
     // Pose placed right at the end of the 24-point path must report bReachedPathEnd == true on the B-spline path.
     IPoseService::PoseSnapshot stEndPose;
-    stEndPose.stPose = geoops::RoverPose(vLongPath.back().GetGPSCoordinate(), 0.0);
+    stEndPose.stPose  = geoops::RoverPose(vLongPath.back().GetGPSCoordinate(), 0.0);
     const auto stStep = stAdapter.Step(stEndPose, {}, 0.8, 0.05);
     EXPECT_TRUE(stStep.bHasPath);
     EXPECT_TRUE(stStep.bReachedPathEnd);

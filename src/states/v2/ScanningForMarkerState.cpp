@@ -28,18 +28,10 @@ namespace statemachine::v2
                                                    ISafetyService& rSafety,
                                                    IClock& rClock,
                                                    IEventDispatcher& rDispatcher,
-                                                   LegRetryContext& rLegRetries)
-        : StateBase(States::eScanningForMarker),
-          m_rWaypoints(rWaypoints),
-          m_rPose(rPose),
-          m_rPerception(rPerception),
-          m_rDrive(rDrive),
-          m_rSafety(rSafety),
-          m_rClock(rClock),
-          m_rDispatcher(rDispatcher),
-          m_rLegRetries(rLegRetries)
-    {
-    }
+                                                   LegRetryContext& rLegRetries) :
+        StateBase(States::eScanningForMarker), m_rWaypoints(rWaypoints), m_rPose(rPose), m_rPerception(rPerception), m_rDrive(rDrive), m_rSafety(rSafety),
+        m_rClock(rClock), m_rDispatcher(rDispatcher), m_rLegRetries(rLegRetries)
+    {}
 
     void ScanningForMarkerState::Enter()
     {
@@ -90,7 +82,7 @@ namespace statemachine::v2
     {
         const double dNowS = m_rClock.NowSeconds();
         m_dActiveElapsedS += std::max(0.0, dNowS - m_dLastTickSec);
-        m_dLastTickSec = dNowS;
+        m_dLastTickSec    = dNowS;
 
         const auto stPose = m_rPose.GetPose();
         // Stationary tilt E-stop runs before marker transition so a tipping rover never defers abort.

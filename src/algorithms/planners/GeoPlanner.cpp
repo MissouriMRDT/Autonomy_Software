@@ -140,9 +140,11 @@ namespace pathplanners
         m_dMaxSearchTimeSeconds = dMaxSearchTimeSeconds;
         m_dCorridorPadding      = dCorridorPadding;
         m_pExplicitObstacles    = pExplicitObstacles;
+
         struct ExplicitObstaclesGuard
         {
                 const std::vector<geoops::Waypoint>** ppPtr;
+
                 ~ExplicitObstaclesGuard() { *ppPtr = nullptr; }
         } stObstaclesGuard{&m_pExplicitObstacles};
 
@@ -374,8 +376,7 @@ namespace pathplanners
         this->FillGridHoles();
 
         // Overlay explicit obstacles when supplied; otherwise fall back to global WaypointHandler (legacy path).
-        std::vector<geoops::Waypoint> vObstacles =
-            (m_pExplicitObstacles != nullptr) ? *m_pExplicitObstacles : globals::g_pWaypointHandler->GetAllObstacles();
+        std::vector<geoops::Waypoint> vObstacles = (m_pExplicitObstacles != nullptr) ? *m_pExplicitObstacles : globals::g_pWaypointHandler->GetAllObstacles();
 
         // Loop through the obstacles.
         for (const geoops::Waypoint& stObstacle : vObstacles)

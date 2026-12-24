@@ -21,6 +21,7 @@ class AstronautAndInjectionWorkflowTest : public TestingBase<AstronautAndInjecti
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 
@@ -93,7 +94,7 @@ TEST_F(AstronautAndInjectionWorkflowTest, AstronautDroppedPickDuringComeRecovers
 
     // Natural grasp (clears m_bInjectedPick so dropped-pick recovery stays armed).
     ASSERT_TRUE(stH.Engine().InjectAstronautSubState(static_cast<uint8_t>(AstronautSubState::Sub_GraspingPick)));
-    stH.stAutohead.stTelemetry.bFresh              = true;
+    stH.stAutohead.stTelemetry.bFresh         = true;
     stH.stAutohead.stTelemetry.bHomeSwitch    = true;
     stH.stPerception.stDownwardPick.bDetected = false;
     stH.Tick(constants::DROP_SETTLE_TIME_S + 0.1);

@@ -21,6 +21,7 @@ class GiveSubStateTest : public TestingBase<GiveSubStateTest>
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 

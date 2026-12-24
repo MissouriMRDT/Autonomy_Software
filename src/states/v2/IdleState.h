@@ -27,6 +27,7 @@ namespace statemachine::v2
             void Exit() override;
             void Run() override;
             States TriggerEvent(Event eEvent) override;
+
             bool CanSuspendForFault(Event eFault) const override
             {
                 (void) eFault;

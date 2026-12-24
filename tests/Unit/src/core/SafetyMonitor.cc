@@ -20,6 +20,7 @@ class SafetyMonitorTest : public TestingBase<SafetyMonitorTest>
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 
@@ -54,7 +55,10 @@ TEST_F(SafetyMonitorTest, EnforcesHumanStandoffBrake)
 {
     double dMinDist = 1.5;
     SafetyMonitor::Providers stProviders;
-    stProviders.fnGetMinFrontObstacleM = [&]() { return dMinDist; };
+    stProviders.fnGetMinFrontObstacleM = [&]()
+    {
+        return dMinDist;
+    };
 
     SafetyMonitor stMonitor(stProviders);
     SafetyProfile stProfile;
@@ -90,7 +94,10 @@ TEST_F(SafetyMonitorTest, DisablesTiltStopWhenImuUnhealthy)
 TEST_F(SafetyMonitorTest, HumanStandoffBrakeStaysActiveWhenStereoObstaclesDisabled)
 {
     SafetyMonitor::Providers stProviders;
-    stProviders.fnGetMinFrontObstacleM = []() { return 1.2; };
+    stProviders.fnGetMinFrontObstacleM = []()
+    {
+        return 1.2;
+    };
     SafetyMonitor stMonitor(stProviders);
     SafetyProfile stProfile;
     stProfile.bEnableStereoObstacles = false;
@@ -103,11 +110,22 @@ TEST_F(SafetyMonitorTest, HumanStandoffBrakeStaysActiveWhenStereoObstaclesDisabl
 TEST_F(SafetyMonitorTest, CliffSlopeSwerveAndNegativePitchCheck)
 {
     SafetyMonitor::Providers stProviders;
-    stProviders.fnCheckCliff           = []() { return true; };
-    stProviders.fnEvalSlopeDeg         = [](const geoops::RoverPose&, double, double) { return 23.5; };
-    stProviders.fnGetMinFrontObstacleM = []() { return 4.2; };
+    stProviders.fnCheckCliff = []()
+    {
+        return true;
+    };
+    stProviders.fnEvalSlopeDeg = [](const geoops::RoverPose&, double, double)
+    {
+        return 23.5;
+    };
+    stProviders.fnGetMinFrontObstacleM = []()
+    {
+        return 4.2;
+    };
     stProviders.fnComputeSwerve = [](const geoops::RoverPose&, const geoops::GPSCoordinate&, double dEff)
-    { return IDriveService::ChassisTwist{0.0, dEff, 0.0}; };
+    {
+        return IDriveService::ChassisTwist{0.0, dEff, 0.0};
+    };
 
     SafetyMonitor stMonitor(stProviders);
     SafetyProfile stProfile;

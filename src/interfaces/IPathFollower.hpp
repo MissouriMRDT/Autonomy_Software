@@ -26,19 +26,19 @@ namespace statemachine::v2
             double dEffort           = 0.0;
             IDriveService::HeadingDriveCmd stHeadingCmd;
             IDriveService::ChassisTwist stTwistCmd;
-            bool bUseTwist           = false;
+            bool bUseTwist = false;
     };
 
     class IPathFollower
     {
         public:
-            virtual ~IPathFollower()                                            = default;
-            virtual void SetPath(const std::vector<geoops::Waypoint>& vPath)    = 0;
-            virtual void ClearPath()                                            = 0;
+            virtual ~IPathFollower()                                         = default;
+            virtual void SetPath(const std::vector<geoops::Waypoint>& vPath) = 0;
+            virtual void ClearPath()                                         = 0;
             virtual PathStepResult Step(const IPoseService::PoseSnapshot& stPose,
                                         const std::vector<geoops::Waypoint>& vLocalObstacles,
                                         double dMaxEffort,
-                                        double dDtSec)                          = 0;
+                                        double dDtSec)                       = 0;
     };
 }    // namespace statemachine::v2
 

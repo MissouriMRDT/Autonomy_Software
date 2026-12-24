@@ -40,8 +40,11 @@ namespace statemachine::v2
             void Exit() override;
             void Run() override;
             States TriggerEvent(Event eEvent) override;
+
             bool IsRecoveryState() const override { return true; }
+
             bool CanSuspendForFault(Event eFault) const override { return eFault == Event::eReverse; }
+
             AttemptType GetAttemptType() const { return m_eAttemptType; }
 
         private:

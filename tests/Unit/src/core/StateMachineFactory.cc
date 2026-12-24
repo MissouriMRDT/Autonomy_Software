@@ -24,6 +24,7 @@ class StateMachineFactoryTest : public TestingBase<StateMachineFactoryTest>
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 

@@ -180,9 +180,9 @@ TEST_F(MultimediaBoardTests, OffCustomAndUnknownStatesAreHandledSafely)
  ******************************************************************************/
 TEST_F(MultimediaBoardTests, LoopbackReceivesBackRGBBackDisplayStateCustomAndOff)
 {
-    static_assert(manifest::Core::Commands::BACKRGB.DATA_ID == 3006);
+    static_assert(manifest::Core::Commands::BACKRGB.DATA_ID == 3007);
     static_assert(manifest::Core::Commands::BACKRGB.DATA_COUNT == 3);
-    static_assert(manifest::Core::Commands::BACKDISPLAYSTATE.DATA_ID == 3010);
+    static_assert(manifest::Core::Commands::BACKDISPLAYSTATE.DATA_ID == 3006);
 
     struct ScopeExit
     {

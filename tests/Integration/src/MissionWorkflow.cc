@@ -21,6 +21,7 @@ class MissionWorkflowTest : public TestingBase<MissionWorkflowTest>
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 
@@ -115,10 +116,10 @@ TEST_F(MissionWorkflowTest, MultiLegContinuousNavThenTagThenPositionResetsLegRet
     stH.Engine().GetLegRetryContext().nApproachCycles = 2;
     stH.Engine().GetLegRetryContext().nCliffRetries   = 2;
     stH.Engine().GetLegRetryContext().nNonLosRetries  = 1;
-    stH.stPerception.stMarker.bDetected              = true;
-    stH.stPerception.stMarker.nTagId                 = 1;
-    stH.stPerception.stMarker.dConfidence            = 0.95;
-    stH.stPerception.stMarker.dCameraDistanceM       = constants::CAMERA_TO_FRONT_BUMPER_OFFSET_M + constants::APPROACH_MARKER_STOP_DISTANCE_M - 0.1;
+    stH.stPerception.stMarker.bDetected               = true;
+    stH.stPerception.stMarker.nTagId                  = 1;
+    stH.stPerception.stMarker.dConfidence             = 0.95;
+    stH.stPerception.stMarker.dCameraDistanceM        = constants::CAMERA_TO_FRONT_BUMPER_OFFSET_M + constants::APPROACH_MARKER_STOP_DISTANCE_M - 0.1;
     for (uint64_t ullSeq = 1; ullSeq <= 3; ++ullSeq)
     {
         stH.stPerception.stMarker.ullFrameSeq = ullSeq;

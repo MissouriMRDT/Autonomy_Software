@@ -21,6 +21,7 @@ class NavigatingStateV2Test : public TestingBase<NavigatingStateV2Test>
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 

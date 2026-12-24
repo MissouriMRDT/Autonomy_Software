@@ -39,9 +39,7 @@ namespace statemachine::v2
             bool IsObstacleBlocked() const override;
             std::vector<geoops::Waypoint> GetLocalObstacles() const override;
             double EvaluateVectorSlopeDeg(const geoops::RoverPose& stPose, double dTargetHeadingDeg, double dRangeM) const override;
-            IDriveService::ChassisTwist ComputeSafeLateralSwerve(const geoops::RoverPose& stPose,
-                                                                 const geoops::GPSCoordinate& stTarget,
-                                                                 double dEffort) const override;
+            IDriveService::ChassisTwist ComputeSafeLateralSwerve(const geoops::RoverPose& stPose, const geoops::GPSCoordinate& stTarget, double dEffort) const override;
             double GetMinFrontObstacleDistanceM() const override;
 
             SafetyProfile GetActiveProfile() const

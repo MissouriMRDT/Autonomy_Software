@@ -58,11 +58,10 @@ namespace nav_exec_test
                 (void) vPath;
                 ++nSetPathCount;
             }
+
             void ClearPath() override { ++nClearCount; }
-            PathStepResult Step(const IPoseService::PoseSnapshot& stPose,
-                                const std::vector<geoops::Waypoint>& vLocalObstacles,
-                                double dMaxEffort,
-                                double dDtSec) override
+
+            PathStepResult Step(const IPoseService::PoseSnapshot& stPose, const std::vector<geoops::Waypoint>& vLocalObstacles, double dMaxEffort, double dDtSec) override
             {
                 (void) stPose;
                 (void) vLocalObstacles;
@@ -180,7 +179,7 @@ TEST_F(NavigationExecutorTest, MacroReplanWithEmptyLocalObstaclesForcesReplanAnd
     m_Follower.stNext.bReachedPathEnd   = false;
     m_Follower.stNext.dCrossTrackErrorM = constants::MACRO_REPLAN_CROSS_TRACK_M + 1.0;
 
-    const auto stOut = m_pExec->Step(m_Pose.stSnapshot, 0.5);
+    const auto stOut                    = m_pExec->Step(m_Pose.stSnapshot, 0.5);
     EXPECT_EQ(m_Planner.nCallCount, 2);
     EXPECT_FALSE(stOut.bHasPath);    // Must not return stale pre-replan command.
 }

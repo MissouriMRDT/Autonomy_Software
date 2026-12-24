@@ -37,19 +37,10 @@ namespace statemachine::v2
                            IEventDispatcher& rDispatcher,
                            bool bAstronautContext,
                            int nLocationEpisodeCount,
-                           States eParentState)
-        : StateBase(States::eStuck),
-          m_rPose(rPose),
-          m_rDrive(rDrive),
-          m_rWaypoints(rWaypoints),
-          m_rPathExecutor(rPathExecutor),
-          m_rClock(rClock),
-          m_rDispatcher(rDispatcher),
-          m_bAstronautContext(bAstronautContext),
-          m_nLocationEpisodeCount(nLocationEpisodeCount),
-          m_eParentState(eParentState)
-    {
-    }
+                           States eParentState) :
+        StateBase(States::eStuck), m_rPose(rPose), m_rDrive(rDrive), m_rWaypoints(rWaypoints), m_rPathExecutor(rPathExecutor), m_rClock(rClock),
+        m_rDispatcher(rDispatcher), m_bAstronautContext(bAstronautContext), m_nLocationEpisodeCount(nLocationEpisodeCount), m_eParentState(eParentState)
+    {}
 
     StuckState::AttemptType StuckState::NextAttempt(AttemptType eCur) const
     {
@@ -151,16 +142,16 @@ namespace statemachine::v2
 
         if (m_eAttemptType == AttemptType::eReverseTurnPos65 || m_eAttemptType == AttemptType::eReverseTurnNeg65)
         {
-            const double dOffsetDeg    = (m_eAttemptType == AttemptType::eReverseTurnPos65) ? 65.0 : -65.0;
-            const double dTargetDeg    = numops::InputAngleModulus(m_dOriginalHeadingDeg + dOffsetDeg, 0.0, 360.0);
-            const double dCurDeg       = stPose.stPose.GetCompassHeading();
-            const double dErrDeg       = numops::AngularDifference(dCurDeg, dTargetDeg);
-            const double dNowS         = m_rClock.NowSeconds();
+            const double dOffsetDeg = (m_eAttemptType == AttemptType::eReverseTurnPos65) ? 65.0 : -65.0;
+            const double dTargetDeg = numops::InputAngleModulus(m_dOriginalHeadingDeg + dOffsetDeg, 0.0, 360.0);
+            const double dCurDeg    = stPose.stPose.GetCompassHeading();
+            const double dErrDeg    = numops::AngularDifference(dCurDeg, dTargetDeg);
+            const double dNowS      = m_rClock.NowSeconds();
             m_dAlignElapsedS += std::max(0.0, dNowS - m_dAlignStartS);
             m_dAlignStartS             = dNowS;
             const double dAlignElapsed = m_dAlignElapsedS;
 
-            const bool bAligned = stPose.bYawFeedbackHealthy && (std::abs(dErrDeg) <= constants::STUCK_ALIGN_TOLERANCE_DEG);
+            const bool bAligned        = stPose.bYawFeedbackHealthy && (std::abs(dErrDeg) <= constants::STUCK_ALIGN_TOLERANCE_DEG);
             if (bAligned || dAlignElapsed >= constants::STUCK_ALIGN_TIMEOUT_S)
             {
                 m_rDrive.Stop();
@@ -170,7 +161,7 @@ namespace statemachine::v2
                 return;
             }
 
-            const double dSign           = (dOffsetDeg > 0.0) ? -1.0 : 1.0;    // CW vs CCW in REP-103.
+            const double dSign = (dOffsetDeg > 0.0) ? -1.0 : 1.0;    // CW vs CCW in REP-103.
             const double dOmegaRadPerSec =
                 (stPose.bYawFeedbackHealthy ? (dErrDeg > 0.0 ? -1.0 : 1.0) : dSign) * constants::SCANNING_MARKER_YAW_RATE_DPS * stuck_state_detail::DEG_TO_RAD;
             m_rDrive.DriveTwist({0.0, 0.0, dOmegaRadPerSec}, constants::REVERSE_MOTOR_POWER);

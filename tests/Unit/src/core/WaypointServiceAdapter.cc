@@ -19,6 +19,7 @@ class WaypointServiceAdapterTest : public TestingBase<WaypointServiceAdapterTest
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 

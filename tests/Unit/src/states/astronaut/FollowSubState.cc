@@ -21,6 +21,7 @@ class FollowSubStateTest : public TestingBase<FollowSubStateTest>
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 
@@ -111,7 +112,7 @@ TEST_F(FollowSubStateTest, MotionGuardRedBlobHardBrakeAndHaltTransition)
     EXPECT_DOUBLE_EQ(stDrive.stLastHeadingCmd.dGoalHeadingDeg, 15.0);
 
     // Hard brake below standoff threshold.
-    const int nHeadingBefore = stDrive.nDriveHeadingCount;
+    const int nHeadingBefore         = stDrive.nDriveHeadingCount;
     stPerception.stPerson.dDistanceM = constants::ASTRONAUT_STANDOFF_HARD_BRAKE_M - 0.1;
     stClock.Advance(0.5);
     stCtrl.Tick();

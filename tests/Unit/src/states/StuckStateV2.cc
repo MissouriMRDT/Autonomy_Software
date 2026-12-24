@@ -21,6 +21,7 @@ class StuckStateV2Test : public TestingBase<StuckStateV2Test>
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 

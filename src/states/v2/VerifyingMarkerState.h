@@ -37,6 +37,7 @@ namespace statemachine::v2
             void Exit() override;
             void Run() override;
             States TriggerEvent(Event eEvent) override;
+
             bool CanSuspendForFault(Event eFault) const override
             {
                 (void) eFault;
@@ -58,12 +59,12 @@ namespace statemachine::v2
             LegRetryContext& m_rLegRetries;
 
             geoops::Waypoint m_stGoalWaypoint{};
-            Phase m_ePhase               = Phase::eConfirmingTag;
-            double m_dLastTickSec        = 0.0;
-            double m_dConfirmElapsedS    = 0.0;
-            double m_dLostElapsedS       = 0.0;
-            double m_dFlashElapsedS      = 0.0;
-            bool m_bRecentlyVisible      = false;
+            Phase m_ePhase            = Phase::eConfirmingTag;
+            double m_dLastTickSec     = 0.0;
+            double m_dConfirmElapsedS = 0.0;
+            double m_dLostElapsedS    = 0.0;
+            double m_dFlashElapsedS   = 0.0;
+            bool m_bRecentlyVisible   = false;
     };
 }    // namespace statemachine::v2
 

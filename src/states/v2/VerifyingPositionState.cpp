@@ -26,18 +26,10 @@ namespace statemachine::v2
                                                    ILightingAndTelemetryService& rLighting,
                                                    IClock& rClock,
                                                    IEventDispatcher& rDispatcher,
-                                                   LegRetryContext& rLegRetries)
-        : StateBase(States::eVerifyingPosition),
-          m_rWaypoints(rWaypoints),
-          m_rPose(rPose),
-          m_rDrive(rDrive),
-          m_rSafety(rSafety),
-          m_rLighting(rLighting),
-          m_rClock(rClock),
-          m_rDispatcher(rDispatcher),
-          m_rLegRetries(rLegRetries)
-    {
-    }
+                                                   LegRetryContext& rLegRetries) :
+        StateBase(States::eVerifyingPosition), m_rWaypoints(rWaypoints), m_rPose(rPose), m_rDrive(rDrive), m_rSafety(rSafety), m_rLighting(rLighting), m_rClock(rClock),
+        m_rDispatcher(rDispatcher), m_rLegRetries(rLegRetries)
+    {}
 
     void VerifyingPositionState::ApplyStationaryProfile()
     {
@@ -108,7 +100,7 @@ namespace statemachine::v2
         const double dDtS  = std::max(0.0, dNowS - m_dLastTickSec);
         m_dLastTickSec     = dNowS;
 
-        const auto stPose = m_rPose.GetPose();
+        const auto stPose  = m_rPose.GetPose();
 
         if (m_ePhase == Phase::eFlashingConfirmation)
         {
@@ -215,9 +207,7 @@ namespace statemachine::v2
     {
         switch (eEvent)
         {
-            case Event::eVerifyingComplete:
-                m_rWaypoints.PopNextWaypoint();
-                return (m_rWaypoints.GetWaypointCount() > 0) ? States::eNavigating : States::eIdle;
+            case Event::eVerifyingComplete: m_rWaypoints.PopNextWaypoint(); return (m_rWaypoints.GetWaypointCount() > 0) ? States::eNavigating : States::eIdle;
             case Event::eVerifyingFailed:
                 m_rLighting.SetLighting(MultimediaBoard::MultimediaBoardLightingState::eAutonomy);
                 ++m_rLegRetries.nVerifyRetries;

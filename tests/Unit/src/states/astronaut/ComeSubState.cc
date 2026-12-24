@@ -21,6 +21,7 @@ class ComeSubStateTest : public TestingBase<ComeSubStateTest>
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 

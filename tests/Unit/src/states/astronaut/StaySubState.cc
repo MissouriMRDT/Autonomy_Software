@@ -21,6 +21,7 @@ class StaySubStateTest : public TestingBase<StaySubStateTest>
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 

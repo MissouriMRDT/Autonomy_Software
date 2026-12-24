@@ -21,6 +21,7 @@ class VerifyingPositionStateV2Test : public TestingBase<VerifyingPositionStateV2
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 

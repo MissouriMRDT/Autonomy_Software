@@ -31,10 +31,8 @@ namespace real_services_itest
     {
             int nCalls = 0;
             bool bFail = false;
-            std::vector<geoops::Waypoint> PlanPath(const geoops::RoverPose& stPose,
-                                                   const geoops::Waypoint& stGoal,
-                                                   const std::vector<geoops::Waypoint>&,
-                                                   double) override
+
+            std::vector<geoops::Waypoint> PlanPath(const geoops::RoverPose& stPose, const geoops::Waypoint& stGoal, const std::vector<geoops::Waypoint>&, double) override
             {
                 ++nCalls;
                 if (bFail)
@@ -49,12 +47,12 @@ namespace real_services_itest
     {
             PathStepResult stOut{};
             std::vector<geoops::Waypoint> vSetPath;
+
             void SetPath(const std::vector<geoops::Waypoint>& vPath) override { vSetPath = vPath; }
+
             void ClearPath() override { vSetPath.clear(); }
-            PathStepResult Step(const IPoseService::PoseSnapshot&,
-                                const std::vector<geoops::Waypoint>&,
-                                double dMaxEffort,
-                                double) override
+
+            PathStepResult Step(const IPoseService::PoseSnapshot&, const std::vector<geoops::Waypoint>&, double dMaxEffort, double) override
             {
                 stOut.dEffort = dMaxEffort;
                 return stOut;
@@ -64,6 +62,7 @@ namespace real_services_itest
     struct Bridge final : public IEventDispatcher
     {
             StateMachineEngine* pEngine = nullptr;
+
             void EnqueueEvent(Event eEvent) override
             {
                 if (pEngine != nullptr)
@@ -71,6 +70,7 @@ namespace real_services_itest
                     pEngine->EnqueueEvent(eEvent);
                 }
             }
+
             void EnqueueExternalEvent(Event eEvent) override
             {
                 if (pEngine != nullptr)
@@ -85,6 +85,7 @@ class RealServicesWorkflowTest : public TestingBase<RealServicesWorkflowTest>
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 
@@ -97,15 +98,11 @@ TEST_F(RealServicesWorkflowTest, RealStackStartCliffAbortStowGateResumeAndComple
     PoseEstimator::NavSample stNav;
     stNav.stGps                            = geoops::GPSCoordinate(37.9500, -91.7700, 0.0);
     stNav.stGps.eCoordinateAccuracyFixType = geoops::PositionFixType::eFix3D;
-    stNav.stGps.d2DAccuracy = 0.5;
-    stNav.dGpsAgeSec       = 0.1;
-    stNav.dHeadingDeg      = 0.0;
+    stNav.stGps.d2DAccuracy                = 0.5;
+    stNav.dGpsAgeSec                       = 0.1;
+    stNav.dHeadingDeg                      = 0.0;
 
-    PoseEstimator stPose(
-        stClock,
-        [&]() { return stNav; },
-        [&]() { return PoseEstimator::ImuSample{true, true, 0.0, 0.0, 0.0, stClock.NowSeconds()}; },
-        false);
+    PoseEstimator stPose(stClock, [&]() { return stNav; }, [&]() { return PoseEstimator::ImuSample{true, true, 0.0, 0.0, 0.0, stClock.NowSeconds()}; }, false);
 
     DriveBoardServiceAdapter stDrive(stBoard, &stPose);
     FakeWaypointService stWaypoints;
@@ -117,13 +114,16 @@ TEST_F(RealServicesWorkflowTest, RealStackStartCliffAbortStowGateResumeAndComple
 
     bool bCliff = false;
     SafetyMonitor::Providers stProviders;
-    stProviders.fnCheckCliff = [&]() { return bCliff; };
+    stProviders.fnCheckCliff = [&]()
+    {
+        return bCliff;
+    };
     SafetyMonitor stSafety(stProviders);
 
     real_services_itest::StubPlanner stPlanner;
     real_services_itest::StubFollower stFollower;
-    stFollower.stOut.bHasPath              = true;
-    stFollower.stOut.stHeadingCmd          = {0.6, 0.0, 0.0, false};
+    stFollower.stOut.bHasPath     = true;
+    stFollower.stOut.stHeadingCmd = {0.6, 0.0, 0.0, false};
 
     NavigationExecutor stNavExec(stPlanner, stFollower, stDrive, stPose, stWaypoints, stSafety, stClock);
 

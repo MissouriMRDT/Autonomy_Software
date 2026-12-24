@@ -44,10 +44,7 @@ namespace statemachine::v2
             using NavReader = std::function<NavSample()>;
             using ImuReader = std::function<ImuSample()>;
 
-            PoseEstimator(IClock& rClock,
-                          NavReader fnReadNav,
-                          ImuReader fnReadImu,
-                          bool bSimMode = constants::MODE_SIM);
+            PoseEstimator(IClock& rClock, NavReader fnReadNav, ImuReader fnReadImu, bool bSimMode = constants::MODE_SIM);
 
             PoseSnapshot GetPose() const override;
             void SetStationaryHint(bool bStationary) override;
@@ -61,10 +58,10 @@ namespace statemachine::v2
             bool m_bSimMode;
 
             mutable std::mutex m_muState;
-            mutable double m_dZedHeadingOffsetDeg   = 0.0;
-            mutable double m_dLastImuTimestampSec   = -1.0;
-            mutable bool m_bOutageLogged            = false;
-            bool m_bStationaryHint                  = false;
+            mutable double m_dZedHeadingOffsetDeg = 0.0;
+            mutable double m_dLastImuTimestampSec = -1.0;
+            mutable bool m_bOutageLogged          = false;
+            bool m_bStationaryHint                = false;
     };
 }    // namespace statemachine::v2
 

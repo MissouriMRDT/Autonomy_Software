@@ -21,6 +21,7 @@ class VerifyingMarkerStateV2Test : public TestingBase<VerifyingMarkerStateV2Test
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 

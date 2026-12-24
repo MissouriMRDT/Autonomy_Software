@@ -37,19 +37,10 @@ namespace statemachine::v2
                                    IEventDispatcher& rDispatcher,
                                    double dTargetDistanceM,
                                    bool bOwnedByStuck,
-                                   States eParentState)
-        : StateBase(States::eReversing),
-          m_rPose(rPose),
-          m_rDrive(rDrive),
-          m_rWaypoints(rWaypoints),
-          m_rPathExecutor(rPathExecutor),
-          m_rClock(rClock),
-          m_rDispatcher(rDispatcher),
-          m_dTargetDistanceM(dTargetDistanceM),
-          m_bOwnedByStuck(bOwnedByStuck),
-          m_eParentState(eParentState)
-    {
-    }
+                                   States eParentState) :
+        StateBase(States::eReversing), m_rPose(rPose), m_rDrive(rDrive), m_rWaypoints(rWaypoints), m_rPathExecutor(rPathExecutor), m_rClock(rClock),
+        m_rDispatcher(rDispatcher), m_dTargetDistanceM(dTargetDistanceM), m_bOwnedByStuck(bOwnedByStuck), m_eParentState(eParentState)
+    {}
 
     void ReversingState::Enter()
     {

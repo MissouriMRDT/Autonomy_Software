@@ -21,6 +21,7 @@ class ApproachingMarkerStateV2Test : public TestingBase<ApproachingMarkerStateV2
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 

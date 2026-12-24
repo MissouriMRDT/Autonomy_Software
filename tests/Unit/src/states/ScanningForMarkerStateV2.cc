@@ -21,6 +21,7 @@ class ScanningForMarkerStateV2Test : public TestingBase<ScanningForMarkerStateV2
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 

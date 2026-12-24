@@ -24,6 +24,7 @@ class PoseEstimatorTest : public TestingBase<PoseEstimatorTest>
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 
@@ -31,7 +32,7 @@ TEST_F(PoseEstimatorTest, RealignsZedOffsetWhenDrivingStraight)
 {
     FakeClock stClock;
     PoseEstimator::NavSample stNav;
-    stNav.stGps = geoops::GPSCoordinate(37.95, -91.77, 0.0, 0.05, 0.05, 0.0, 0.0, geoops::PositionFixType::eFix3D);
+    stNav.stGps                = geoops::GPSCoordinate(37.95, -91.77, 0.0, 0.05, 0.05, 0.0, 0.0, geoops::PositionFixType::eFix3D);
     stNav.dHeadingDeg          = 90.0;
     stNav.dVelocityMps         = 1.5;
     stNav.dAngularVelDegPerSec = 0.0;
@@ -45,11 +46,7 @@ TEST_F(PoseEstimatorTest, RealignsZedOffsetWhenDrivingStraight)
     stImu.dPitchDeg     = -3.0;
     stImu.dTimestampSec = 0.0;
 
-    PoseEstimator stEstimator(
-        stClock,
-        [&]() { return stNav; },
-        [&]() { return stImu; },
-        false);
+    PoseEstimator stEstimator(stClock, [&]() { return stNav; }, [&]() { return stImu; }, false);
 
     const auto stSnap = stEstimator.GetPose();
     EXPECT_TRUE(stSnap.bImuHealthy);

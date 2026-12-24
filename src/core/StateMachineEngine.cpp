@@ -43,16 +43,9 @@ namespace statemachine::v2
                                            IAutoheadService& rAutohead,
                                            ILightingAndTelemetryService& rLighting,
                                            IClock& rClock,
-                                           bool bInjectionEnabled)
-        : m_rFactory(rFactory),
-          m_rDrive(rDrive),
-          m_rPose(rPose),
-          m_rWaypoints(rWaypoints),
-          m_rPathExecutor(rPathExecutor),
-          m_rAutohead(rAutohead),
-          m_rLighting(rLighting),
-          m_rClock(rClock),
-          m_bInjectionEnabled(bInjectionEnabled)
+                                           bool bInjectionEnabled) :
+        m_rFactory(rFactory), m_rDrive(rDrive), m_rPose(rPose), m_rWaypoints(rWaypoints), m_rPathExecutor(rPathExecutor), m_rAutohead(rAutohead), m_rLighting(rLighting),
+        m_rClock(rClock), m_bInjectionEnabled(bInjectionEnabled)
     {
         m_pCurrentState = m_rFactory.Create(States::eIdle);
         if (m_pCurrentState != nullptr)
@@ -674,8 +667,8 @@ namespace statemachine::v2
         m_rWaypoints.PopNextWaypoint();
         m_stLegRetries.Reset();
         m_dNonLosBestDistM = -1.0;
-        m_stStuckEpisode = {};
-        m_optLastGoalKey = m_rWaypoints.GetActiveGoalKey();
+        m_stStuckEpisode   = {};
+        m_optLastGoalKey   = m_rWaypoints.GetActiveGoalKey();
 
         const States eNext = (m_rWaypoints.GetWaypointCount() > 0) ? States::eNavigating : States::eIdle;
         if (eNext == States::eIdle)
@@ -740,9 +733,9 @@ namespace statemachine::v2
     void StateMachineEngine::TransitionPush(States eNextState, Event eFault)
     {
         (void) eFault;
-        const States eParentState    = (m_pCurrentState != nullptr) ? m_pCurrentState->GetState() : States::eNavigating;
-        const bool bOwnedByStuck     = (eParentState == States::eStuck);
-        const States eContextParent  = IsAstronautContextActive() ? States::eAstronautAssistance : eParentState;
+        const States eParentState   = (m_pCurrentState != nullptr) ? m_pCurrentState->GetState() : States::eNavigating;
+        const bool bOwnedByStuck    = (eParentState == States::eStuck);
+        const States eContextParent = IsAstronautContextActive() ? States::eAstronautAssistance : eParentState;
         m_pCurrentState->Pause();
         m_vStack.push_back({m_pCurrentState, m_rWaypoints.GetActiveGoalKey(), m_rWaypoints.GetObstacleRevision()});
         ++m_ullStateEpoch;

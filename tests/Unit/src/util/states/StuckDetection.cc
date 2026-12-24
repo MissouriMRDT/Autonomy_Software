@@ -19,7 +19,9 @@ namespace stuck_detect_test
     {
         public:
             double dNowS = 0.0;
+
             double NowSeconds() const override { return dNowS; }
+
             void Advance(double dDeltaS) { dNowS += dDeltaS; }
     };
 }    // namespace stuck_detect_test
@@ -28,6 +30,7 @@ class StuckDetectionTest : public TestingBase<StuckDetectionTest>
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 

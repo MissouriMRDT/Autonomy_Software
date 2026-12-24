@@ -21,7 +21,7 @@ namespace statemachine::v2
     class IClock
     {
         public:
-            virtual ~IClock() = default;
+            virtual ~IClock()                 = default;
             virtual double NowSeconds() const = 0;
     };
 

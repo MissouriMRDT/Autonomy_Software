@@ -74,9 +74,7 @@ namespace statemachine
              * @author clayjay3 (claytonraycowen@gmail.com)
              * @date 2024-04-23
              ******************************************************************************/
-            TimeIntervalBasedStuckDetector(double dMaximumStuckCount         = 3,
-                                           double dStuckCheckIntervalSeconds = 3,
-                                           statemachine::v2::IClock* pClock  = nullptr)
+            TimeIntervalBasedStuckDetector(double dMaximumStuckCount = 3, double dStuckCheckIntervalSeconds = 3, statemachine::v2::IClock* pClock = nullptr)
             {
                 // Initialize member variables.
                 m_dMaximumStuckCount         = dMaximumStuckCount;

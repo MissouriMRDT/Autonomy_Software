@@ -21,20 +21,13 @@ namespace statemachine::v2
                                            IPoseService& rPose,
                                            IWaypointService& rWaypoints,
                                            ISafetyService& rSafety,
-                                           IClock& rClock)
-        : m_rPlanner(rPlanner),
-          m_rFollower(rFollower),
-          m_rDrive(rDrive),
-          m_rPose(rPose),
-          m_rWaypoints(rWaypoints),
-          m_rSafety(rSafety),
-          m_rClock(rClock)
+                                           IClock& rClock) :
+        m_rPlanner(rPlanner), m_rFollower(rFollower), m_rDrive(rDrive), m_rPose(rPose), m_rWaypoints(rWaypoints), m_rSafety(rSafety), m_rClock(rClock)
     {
         m_dLastStepSec = m_rClock.NowSeconds();
     }
 
-    std::vector<geoops::Waypoint> NavigationExecutor::FilterObstaclesContainingGoal(const std::vector<geoops::Waypoint>& vObstacles,
-                                                                                    const geoops::Waypoint& stGoal) const
+    std::vector<geoops::Waypoint> NavigationExecutor::FilterObstaclesContainingGoal(const std::vector<geoops::Waypoint>& vObstacles, const geoops::Waypoint& stGoal) const
     {
         std::vector<geoops::Waypoint> vFiltered;
         vFiltered.reserve(vObstacles.size());
@@ -106,12 +99,12 @@ namespace statemachine::v2
 
     IPathExecutor::FollowResult NavigationExecutor::Step(const IPoseService::PoseSnapshot& stPose, double dMaxEffort)
     {
-        const double dNowS = m_rClock.NowSeconds();
-        const double dDtS  = std::max(0.0, dNowS - m_dLastStepSec);
-        m_dLastStepSec     = dNowS;
+        const double dNowS    = m_rClock.NowSeconds();
+        const double dDtS     = std::max(0.0, dNowS - m_dLastStepSec);
+        m_dLastStepSec        = dNowS;
 
-        const auto vLocalObs = m_rSafety.GetLocalObstacles();
-        const auto stStep    = m_rFollower.Step(stPose, vLocalObs, dMaxEffort, dDtS);
+        const auto vLocalObs  = m_rSafety.GetLocalObstacles();
+        const auto stStep     = m_rFollower.Step(stPose, vLocalObs, dMaxEffort, dDtS);
 
         bool bSkipMacroReplan = false;
         if (m_optActiveGoal.has_value() && m_optActiveGoal->eType == geoops::WaypointType::eAstronautWaypoint)

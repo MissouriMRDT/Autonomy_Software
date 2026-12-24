@@ -24,6 +24,7 @@ class AutoheadDriverTest : public TestingBase<AutoheadDriverTest>
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 

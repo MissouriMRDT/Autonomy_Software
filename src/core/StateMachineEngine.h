@@ -64,12 +64,19 @@ namespace statemachine::v2
 
             // Thread-safe accessors for tests / runtime adapters
             States GetCurrentState() const { return m_eCurrentStateAtomic.load(); }
+
             size_t GetStackDepth() const { return m_unStackDepthAtomic.load(); }
+
             uint64_t GetStateEpoch() const { return m_ullStateEpoch.load(); }
+
             bool IsPendingResume() const { return m_bPendingResume.load(); }
+
             bool IsMissionBudgetWarningIssued() const { return m_bMissionBudgetWarned.load(); }
+
             int GetLocationStuckCount() const { return m_nLocationStuckCountAtomic.load(); }
+
             LegRetryContext& GetLegRetryContext() { return m_stLegRetries; }
+
             const LegRetryContext& GetLegRetryContext() const { return m_stLegRetries; }
 
         private:

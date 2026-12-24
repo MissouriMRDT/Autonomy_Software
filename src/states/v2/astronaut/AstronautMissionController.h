@@ -89,9 +89,13 @@ namespace statemachine::v2
             bool JumpToSubState(uint8_t unSubState);
 
             AstronautSubState GetSubState() const { return m_eSubState; }
+
             bool IsAlignStage2() const { return m_bAlignStage2; }
+
             bool IsPickSecured() const { return m_bPickSecured; }
+
             int GetFetchAttempts() const { return m_nFetchAttempts; }
+
             double GetFlashRemainingS() const { return m_dFlashRemainingS; }
 
         private:
@@ -134,14 +138,14 @@ namespace statemachine::v2
             AstronautSubState m_eSubState = AstronautSubState::Sub_AwaitingFollow;
             AstronautStatusFlag m_eStatus = AstronautStatusFlag::AWAITING_INPUT;
 
-            double m_dLastTickS       = 0.0;
-            double m_dFlashRemainingS = 0.0;
-            double m_dHeartbeatAccumS = 0.0;
+            double m_dLastTickS           = 0.0;
+            double m_dFlashRemainingS     = 0.0;
+            double m_dHeartbeatAccumS     = 0.0;
 
             // Distinct-frame gesture debounce buffer.
-            uint64_t m_ullLastPoseFrameSeq   = 0;
-            bool m_bHasPoseFrameSeq          = false;
-            int m_nGestureConsecutiveFrames  = 0;
+            uint64_t m_ullLastPoseFrameSeq           = 0;
+            bool m_bHasPoseFrameSeq                  = false;
+            int m_nGestureConsecutiveFrames          = 0;
             AstronautPoseGesture m_eDebouncedGesture = AstronautPoseGesture::NONE;
 
             // Distinct-frame dropped-pick debounce buffer (RunComing).
@@ -159,27 +163,27 @@ namespace statemachine::v2
             bool m_bFollowGpsFaultSent     = false;
             double m_dFollowGpsWaitStartS  = 0.0;
             geoops::RoverPose m_stStayAnchorPose;
-            double m_dStayStationaryS      = 0.0;
+            double m_dStayStationaryS = 0.0;
 
             // Fetch / Winch / Drop tracking.
-            bool m_bAlignStage2        = false;
-            bool m_bCheckedEntryPick   = false;
-            double m_dAlignElapsedS    = 0.0;
-            double m_dCenterHoldS      = 0.0;
-            double m_dCreepElapsedS    = 0.0;
-            double m_dBackupElapsedS   = 0.0;
-            double m_dWinchElapsedS    = 0.0;
-            double m_dWinchNoProgressS = 0.0;
-            float m_fLastWinchPosM     = 0.0f;
-            bool m_bHasWinchPos        = false;
-            double m_dGripperDwellS    = 0.0;
+            bool m_bAlignStage2          = false;
+            bool m_bCheckedEntryPick     = false;
+            double m_dAlignElapsedS      = 0.0;
+            double m_dCenterHoldS        = 0.0;
+            double m_dCreepElapsedS      = 0.0;
+            double m_dBackupElapsedS     = 0.0;
+            double m_dWinchElapsedS      = 0.0;
+            double m_dWinchNoProgressS   = 0.0;
+            float m_fLastWinchPosM       = 0.0f;
+            bool m_bHasWinchPos          = false;
+            double m_dGripperDwellS      = 0.0;
             double m_dWinchRaiseElapsedS = 0.0;
-            double m_dDropElapsedS     = 0.0;
-            double m_dDropClearS       = 0.0;
-            int m_nFetchAttempts       = 0;
-            bool m_bPickSecured        = false;
-            bool m_bInjectedPick       = false;
-            bool m_bAlignBackwards     = false;
+            double m_dDropElapsedS       = 0.0;
+            double m_dDropClearS         = 0.0;
+            int m_nFetchAttempts         = 0;
+            bool m_bPickSecured          = false;
+            bool m_bInjectedPick         = false;
+            bool m_bAlignBackwards       = false;
 
             // Come glare-stop scan.
             double m_dComeBlindScanS   = 0.0;

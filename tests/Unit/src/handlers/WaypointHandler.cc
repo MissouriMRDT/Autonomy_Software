@@ -20,6 +20,7 @@ class WaypointHandlerTest : public TestingBase<WaypointHandlerTest>
         std::unique_ptr<WaypointHandler> m_pWaypointHandler;
 
         void TestSetup() override { m_pWaypointHandler = std::make_unique<WaypointHandler>(); }
+
         void TestTeardown() override { m_pWaypointHandler.reset(); }
 };
 

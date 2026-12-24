@@ -9,10 +9,7 @@
 
 namespace statemachine::v2
 {
-    GeoPlannerAdapter::GeoPlannerAdapter(pathplanners::GeoPlanner& rPlanner, LiDARHandler* pLiDARHandler)
-        : m_rPlanner(rPlanner), m_pLiDARHandler(pLiDARHandler)
-    {
-    }
+    GeoPlannerAdapter::GeoPlannerAdapter(pathplanners::GeoPlanner& rPlanner, LiDARHandler* pLiDARHandler) : m_rPlanner(rPlanner), m_pLiDARHandler(pLiDARHandler) {}
 
     std::vector<geoops::Waypoint> GeoPlannerAdapter::PlanPath(const geoops::RoverPose& stPose,
                                                               const geoops::Waypoint& stGoal,

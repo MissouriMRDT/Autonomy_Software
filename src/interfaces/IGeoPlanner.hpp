@@ -20,7 +20,7 @@ namespace statemachine::v2
     class IGeoPlanner
     {
         public:
-            virtual ~IGeoPlanner() = default;
+            virtual ~IGeoPlanner()                                                 = default;
             virtual std::vector<geoops::Waypoint> PlanPath(const geoops::RoverPose& stPose,
                                                            const geoops::Waypoint& stGoal,
                                                            const std::vector<geoops::Waypoint>& vObstacles,

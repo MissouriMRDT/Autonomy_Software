@@ -30,21 +30,10 @@ namespace statemachine::v2
                                              IAstronautCommsService& rComms,
                                              IClock& rClock,
                                              IEventDispatcher& rDispatcher,
-                                             LegRetryContext& rLegRetries)
-        : m_rDrive(rDrive),
-          m_rPose(rPose),
-          m_rWaypoints(rWaypoints),
-          m_rPathExecutor(rPathExecutor),
-          m_rPerception(rPerception),
-          m_rSafety(rSafety),
-          m_rLighting(rLighting),
-          m_rAutohead(rAutohead),
-          m_rComms(rComms),
-          m_rClock(rClock),
-          m_rDispatcher(rDispatcher),
-          m_pLegRetries(&rLegRetries)
-    {
-    }
+                                             LegRetryContext& rLegRetries) :
+        m_rDrive(rDrive), m_rPose(rPose), m_rWaypoints(rWaypoints), m_rPathExecutor(rPathExecutor), m_rPerception(rPerception), m_rSafety(rSafety),
+        m_rLighting(rLighting), m_rAutohead(rAutohead), m_rComms(rComms), m_rClock(rClock), m_rDispatcher(rDispatcher), m_pLegRetries(&rLegRetries)
+    {}
 
     void StateMachineFactory::SetLegRetryContext(LegRetryContext& rLegRetries)
     {
@@ -69,52 +58,16 @@ namespace statemachine::v2
         {
             case States::eIdle: return std::make_shared<IdleState>(m_rDrive, m_rPose, m_rWaypoints, m_rSafety, m_rLighting);
             case States::eNavigating:
-                return std::make_shared<NavigatingState>(m_rPathExecutor,
-                                                         m_rWaypoints,
-                                                         m_rPose,
-                                                         m_rPerception,
-                                                         m_rDrive,
-                                                         m_rSafety,
-                                                         m_rClock,
-                                                         m_rDispatcher,
-                                                         m_rLighting,
-                                                         *m_pLegRetries);
+                return std::make_shared<
+                    NavigatingState>(m_rPathExecutor, m_rWaypoints, m_rPose, m_rPerception, m_rDrive, m_rSafety, m_rClock, m_rDispatcher, m_rLighting, *m_pLegRetries);
             case States::eScanningForMarker:
-                return std::make_shared<ScanningForMarkerState>(m_rWaypoints,
-                                                                m_rPose,
-                                                                m_rPerception,
-                                                                m_rDrive,
-                                                                m_rSafety,
-                                                                m_rClock,
-                                                                m_rDispatcher,
-                                                                *m_pLegRetries);
+                return std::make_shared<ScanningForMarkerState>(m_rWaypoints, m_rPose, m_rPerception, m_rDrive, m_rSafety, m_rClock, m_rDispatcher, *m_pLegRetries);
             case States::eApproachingMarker:
-                return std::make_shared<ApproachingMarkerState>(m_rWaypoints,
-                                                                m_rPose,
-                                                                m_rPerception,
-                                                                m_rDrive,
-                                                                m_rSafety,
-                                                                m_rClock,
-                                                                m_rDispatcher,
-                                                                *m_pLegRetries);
+                return std::make_shared<ApproachingMarkerState>(m_rWaypoints, m_rPose, m_rPerception, m_rDrive, m_rSafety, m_rClock, m_rDispatcher, *m_pLegRetries);
             case States::eVerifyingMarker:
-                return std::make_shared<VerifyingMarkerState>(m_rWaypoints,
-                                                              m_rPerception,
-                                                              m_rDrive,
-                                                              m_rSafety,
-                                                              m_rLighting,
-                                                              m_rClock,
-                                                              m_rDispatcher,
-                                                              *m_pLegRetries);
+                return std::make_shared<VerifyingMarkerState>(m_rWaypoints, m_rPerception, m_rDrive, m_rSafety, m_rLighting, m_rClock, m_rDispatcher, *m_pLegRetries);
             case States::eVerifyingPosition:
-                return std::make_shared<VerifyingPositionState>(m_rWaypoints,
-                                                                m_rPose,
-                                                                m_rDrive,
-                                                                m_rSafety,
-                                                                m_rLighting,
-                                                                m_rClock,
-                                                                m_rDispatcher,
-                                                                *m_pLegRetries);
+                return std::make_shared<VerifyingPositionState>(m_rWaypoints, m_rPose, m_rDrive, m_rSafety, m_rLighting, m_rClock, m_rDispatcher, *m_pLegRetries);
             case States::eReversing:
             {
                 const States eParent    = m_eParentState;
