@@ -40,16 +40,16 @@ NavigationBoard::NavigationBoard()
     if (network::g_pRoveCommUDPNode)
     {
         // Determine the IP address to send the subscribe packet to.
-        const manifest::AddressEntry& stIPAddress = constants::MODE_SIM ? constants::SIM_IP_ADDRESS : manifest::Nav::IP_ADDRESS;
+        const manifest::AddressEntry& stIPAddress = constants::MODE_SIM ? constants::SIM_IP_ADDRESS : manifest::Drive::IP_ADDRESS;
 
-        // Send subscribe packet to NavBoard.
+        // Send subscribe packet to Drive board (hosts GPS and compass telemetry in Rev1).
         network::g_pRoveCommUDPNode->Subscribe(stIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);
 
         // Set RoveComm callbacks.
         m_vRoveCommCallbacks.push_back(
-            network::g_pRoveCommUDPNode->On<manifest::Nav::Telemetry::GPSLATLONALT>([this](const auto& stPacket) { ProcessGPSData(stPacket); }));
+            network::g_pRoveCommUDPNode->On<manifest::Drive::Telemetry::GPSLATLONALT>([this](const auto& stPacket) { ProcessGPSData(stPacket); }));
         m_vRoveCommCallbacks.push_back(
-            network::g_pRoveCommUDPNode->On<manifest::Nav::Telemetry::COMPASSDATA>([this](const auto& stPacket) { ProcessCompassData(stPacket); }));
+            network::g_pRoveCommUDPNode->On<manifest::Drive::Telemetry::COMPASSHEADING>([this](const auto& stPacket) { ProcessCompassData(stPacket); }));
     }
 }
 
@@ -406,6 +406,12 @@ bool NavigationBoard::IsOutOfDate()
  ******************************************************************************/
 void NavigationBoard::ProcessGPSData(const rovecomm::RoveCommPacket<double>& stPacket)
 {
+    if (stPacket.vData.size() < 3)
+    {
+        LOG_WARNING(logging::g_qSharedLogger, "Ignoring truncated GPSLATLONALT packet with {} doubles (expected at least 3).", stPacket.vData.size());
+        return;
+    }
+
     // Get current time.
     std::chrono::system_clock::time_point tmCurrentTime = std::chrono::system_clock::now();
     // Acquire read lock for getting GPS struct.
@@ -438,24 +444,27 @@ void NavigationBoard::ProcessGPSData(const rovecomm::RoveCommPacket<double>& stP
     // Submit logger message.
     LOG_DEBUG(logging::g_qSharedLogger, "Incoming GPS Data: ({} lat, {} lon, {} alt)", m_stLocation.dLatitude, m_stLocation.dLongitude, m_stLocation.dAltitude);
 
-    // GPSLATLONALT also carries the accuracy and fix data. Only use it when the sender filled it in. A sender that only
+    // GPSLATLONALT also carries accuracy data. Only use it when the sender filled all 6 values; a sender that only
     // sends latitude, longitude, and altitude leaves the last known accuracy as-is.
-    if (stPacket.vData.size() >= 8)
+    if (stPacket.vData.size() >= 6)
     {
         this->ProcessAccuracyData(stPacket);
+    }
+    else if (stPacket.vData.size() > 3)
+    {
+        LOG_WARNING(logging::g_qSharedLogger, "GPSLATLONALT packet has {} doubles (expected 3 or 6); leaving previous accuracy unchanged.", stPacket.vData.size());
     }
 }
 
 /******************************************************************************
- * @brief Store the accuracy and fix data carried by a GPSLATLONALT packet.
+ * @brief Store the accuracy data carried by a GPSLATLONALT packet.
  *
- * @param stPacket - A GPSLATLONALT packet with all 8 values: [Lat, Lon, Alt,
- *      HorizontalAccuracy, VerticalAccuracy, HeadingAccuracy, FixType, IsDifferential].
- *      The caller checks the size.
+ * @param stPacket - A GPSLATLONALT packet with all 6 values: [Lat, Lon, Alt,
+ *      HorizontalAccuracy, VerticalAccuracy, HeadingAccuracy]. The caller checks the size.
  *
  * @note Horizontal accuracy is stored as the 2D accuracy. The packet has no 3D
- *      accuracy, so vertical accuracy is stored as the closest match. FixType uses
- *      u-blox NAV-PVT values, which match geoops::PositionFixType.
+ *      accuracy, so vertical accuracy is stored as the closest match. Rev1 removed
+ *      FixType and IsDifferential from GPSLATLONALT, so they are reset to eUNKNOWN and false.
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
  * @date 2024-03-03
@@ -465,36 +474,45 @@ void NavigationBoard::ProcessAccuracyData(const rovecomm::RoveCommPacket<double>
     // Acquire write lock for writing to GPS struct.
     std::unique_lock<std::shared_mutex> lkGPSProcessLock(m_muLocationMutex);
     std::unique_lock<std::shared_mutex> lkCompassProcessLock(m_muHeadingMutex);
-    // Repack data from RoveCommPacket into member variable.
-    m_stLocation.d2DAccuracy                = std::fabs(stPacket.vData[3]);
-    m_stLocation.d3DAccuracy                = std::fabs(stPacket.vData[4]);
-    m_dHeadingAccuracy                      = std::fabs(stPacket.vData[5]);
-    m_stLocation.eCoordinateAccuracyFixType = static_cast<geoops::PositionFixType>(stPacket.vData[6]);
-    m_stLocation.bIsDifferential            = static_cast<bool>(stPacket.vData[7]);
+    // Repack finite accuracy values from RoveCommPacket into member variables.
+    if (std::isfinite(stPacket.vData[3]))
+    {
+        m_stLocation.d2DAccuracy = std::fabs(stPacket.vData[3]);
+    }
+    if (std::isfinite(stPacket.vData[4]))
+    {
+        m_stLocation.d3DAccuracy = std::fabs(stPacket.vData[4]);
+    }
+    if (std::isfinite(stPacket.vData[5]))
+    {
+        m_dHeadingAccuracy = std::fabs(stPacket.vData[5]);
+    }
+    m_stLocation.eCoordinateAccuracyFixType = geoops::PositionFixType::eUNKNOWN;
+    m_stLocation.bIsDifferential            = false;
     // Unlock mutex.
     lkCompassProcessLock.unlock();
     lkGPSProcessLock.unlock();
 
     // Submit logger message.
-    LOG_DEBUG(logging::g_qSharedLogger,
-              "Incoming Accuracy Data: (2D: {}, 3D: {}, Compass: {}, FIX_TYPE: {}, Differential?: {})",
-              stPacket.vData[3],
-              stPacket.vData[4],
-              stPacket.vData[5],
-              stPacket.vData[6],
-              stPacket.vData[7]);
+    LOG_DEBUG(logging::g_qSharedLogger, "Incoming Accuracy Data: (2D: {}, 3D: {}, Compass: {})", stPacket.vData[3], stPacket.vData[4], stPacket.vData[5]);
 }
 
 /******************************************************************************
  * @brief Callback function that is called whenever RoveComm receives new Compass data.
  *
- * @param stPacket - The received COMPASSDATA packet containing the heading in degrees.
+ * @param stPacket - The received COMPASSHEADING packet containing the heading in degrees.
  *
  * @author clayjay3 (claytonraycowen@gmail.com), Jason Pittman (jspencerpittman@gmail.com)
  * @date 2024-03-03
  ******************************************************************************/
 void NavigationBoard::ProcessCompassData(const rovecomm::RoveCommPacket<float>& stPacket)
 {
+    if (stPacket.vData.empty())
+    {
+        LOG_WARNING(logging::g_qSharedLogger, "Ignoring empty COMPASSHEADING packet.");
+        return;
+    }
+
     // Get current time.
     std::chrono::system_clock::time_point tmCurrentTime = std::chrono::system_clock::now();
 

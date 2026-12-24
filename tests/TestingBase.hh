@@ -124,8 +124,8 @@ class TestingBase : public ::testing::Test
                 // Submit logger message.
                 LOG_CRITICAL(logging::g_qSharedLogger,
                              "RoveComm did not initialize properly! UDPNode Status: {}, TCPNode Status: {}",
-                             network::g_bRoveCommUDPStatus,
-                             network::g_bRoveCommTCPStatus);
+                             network::g_bRoveCommUDPStatus.load(),
+                             network::g_bRoveCommTCPStatus.load());
 
                 // Since RoveComm is crucial, skip the test.
                 GTEST_SKIP();

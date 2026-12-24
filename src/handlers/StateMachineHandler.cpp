@@ -36,7 +36,7 @@ StateMachineHandler::StateMachineHandler()
     m_vRoveCommCallbacks.push_back(
         network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::CLEARWAYPOINTS>([this](const auto& stPacket) { ClearWaypointsCallback(stPacket); }));
     m_vRoveCommCallbacks.push_back(
-        network::g_pRoveCommUDPNode->On<manifest::PMS::Telemetry::CURRENTANDVOLTAGE>([this](const auto& stPacket) { PMSCellVoltageCallback(stPacket); }));
+        network::g_pRoveCommUDPNode->On<manifest::PMS::Telemetry::VOLTAGE>([this](const auto& stPacket) { PMSCellVoltageCallback(stPacket); }));
 
     // Initialize member variables.
     m_pMainCam           = globals::g_pCameraHandler->GetZED(CameraHandler::ZEDCamName::eHeadMainCam);
@@ -583,31 +583,46 @@ void StateMachineHandler::ClearWaypointsCallback(const rovecomm::RoveCommPacket<
  * @brief Callback function used to force autonomy into Idle state if battery voltage gets too low.
  *      No matter what state we are in, signal an Abort Event.
  *
- * @param stPacket - The received CURRENTANDVOLTAGE packet. The first 6 values are currents and
- *      the last 6 values are cell voltages.
+ * @param stPacket - The received VOLTAGE packet: [Pack, Cell1, Cell2, Cell3, Cell4, Cell5, Cell6].
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
  * @date 2024-04-04
  ******************************************************************************/
 void StateMachineHandler::PMSCellVoltageCallback(const rovecomm::RoveCommPacket<float>& stPacket)
 {
+    if (stPacket.vData.size() != static_cast<size_t>(manifest::PMS::Telemetry::VOLTAGE.DATA_COUNT))
+    {
+        LOG_WARNING(logging::g_qSharedLogger,
+                    "Ignoring PMS VOLTAGE packet with {} floats (expected {}).",
+                    stPacket.vData.size(),
+                    manifest::PMS::Telemetry::VOLTAGE.DATA_COUNT);
+        return;
+    }
+
     // Create instance variables.
     double dTotalCellVoltages   = 0.0;
     int nValidCellVoltageValues = 0;
 
-    // Loop through voltage values and average all of the valid ones.
-    // The first 6 values in the packet are currents, so start at the first cell voltage.
-    for (int nIter = 6; nIter < stPacket.GetDataCount(); ++nIter)
+    // Loop through cell voltage values and average all valid ones. Index 0 is pack voltage.
+    for (size_t siIter = 1; siIter < stPacket.vData.size(); ++siIter)
     {
-        // Check if the voltage values is greater than at least 0.1.
-        if (stPacket.vData[nIter] >= 0.1)
+        // Check if the voltage value is finite and at least 0.1 V.
+        if (std::isfinite(stPacket.vData[siIter]) && stPacket.vData[siIter] >= 0.1f)
         {
             // Add cell voltage value to total.
-            dTotalCellVoltages += stPacket.vData[nIter];
-            // Increment voltage voltage counter.
+            dTotalCellVoltages += stPacket.vData[siIter];
+            // Increment voltage counter.
             ++nValidCellVoltageValues;
         }
     }
+
+    // Avoid division by zero / NaN if no cell voltages are valid.
+    if (nValidCellVoltageValues == 0)
+    {
+        LOG_WARNING(logging::g_qSharedLogger, "Incoming PMS VOLTAGE packet contained no valid cell voltages (>= 0.1 V); skipping battery check.");
+        return;
+    }
+
     // Calculate average cell voltage.
     double dAverageCellVoltage = dTotalCellVoltages / nValidCellVoltageValues;
 

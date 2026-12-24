@@ -60,6 +60,7 @@ void MultimediaBoard::SendLightingState(MultimediaBoardLightingState eState)
     // Create new RoveCommPacket. Will be constructed in enum.
     rovecomm::RoveCommPacket<uint8_t> stCorePacket;
     rovecomm::RoveCommPacket<uint8_t> stTelemPacket;
+    bool bSendTelemPacket = false;
 
     // Decide what lighting operation to execute.
     switch (eState)
@@ -67,43 +68,46 @@ void MultimediaBoard::SendLightingState(MultimediaBoardLightingState eState)
         case MultimediaBoardLightingState::eOff:
         {
             // Construct a RoveComm packet with the lighting data.
-            stCorePacket = rovecomm::CreatePacket<manifest::Core::Commands::LEDRGB>({0, 0, 0});
+            stCorePacket = rovecomm::CreatePacket<manifest::Core::Commands::BACKRGB>({0, 0, 0});
             break;
         }
         case MultimediaBoardLightingState::eCustom:
         {
             // Use RoveComm to send old custom values previously set.
             this->SendRGB(m_stCustomRGBValues);
-            break;
+            return;
         }
         case MultimediaBoardLightingState::eTeleOp:
         {
             // Send Teleop state over RoveComm.
-            stTelemPacket = rovecomm::CreatePacket<manifest::Autonomy::Telemetry::STATEDISPLAY>(static_cast<uint8_t>(manifest::Core::DISPLAYSTATE::TELEOP));
+            stTelemPacket    = rovecomm::CreatePacket<manifest::Autonomy::Telemetry::STATEDISPLAY>(static_cast<uint8_t>(manifest::Core::DISPLAYSTATE::TELEOP));
+            bSendTelemPacket = true;
             // Construct a RoveComm packet with the lighting data.
-            stCorePacket = rovecomm::CreatePacket<manifest::Core::Commands::STATEDISPLAY>(static_cast<uint8_t>(manifest::Core::DISPLAYSTATE::TELEOP));
+            stCorePacket = rovecomm::CreatePacket<manifest::Core::Commands::BACKDISPLAYSTATE>(static_cast<uint8_t>(manifest::Core::DISPLAYSTATE::TELEOP));
             break;
         }
         case MultimediaBoardLightingState::eAutonomy:
         {
             // Send Autonomy state over RoveComm.
-            stTelemPacket = rovecomm::CreatePacket<manifest::Autonomy::Telemetry::STATEDISPLAY>(static_cast<uint8_t>(manifest::Core::DISPLAYSTATE::AUTONOMY));
+            stTelemPacket    = rovecomm::CreatePacket<manifest::Autonomy::Telemetry::STATEDISPLAY>(static_cast<uint8_t>(manifest::Core::DISPLAYSTATE::AUTONOMY));
+            bSendTelemPacket = true;
             // Construct a RoveComm packet with the lighting data.
-            stCorePacket = rovecomm::CreatePacket<manifest::Core::Commands::STATEDISPLAY>(static_cast<uint8_t>(manifest::Core::DISPLAYSTATE::AUTONOMY));
+            stCorePacket = rovecomm::CreatePacket<manifest::Core::Commands::BACKDISPLAYSTATE>(static_cast<uint8_t>(manifest::Core::DISPLAYSTATE::AUTONOMY));
             break;
         }
         case MultimediaBoardLightingState::eReachedGoal:
         {
             // Send Reached Goal state over RoveComm.
-            stTelemPacket = rovecomm::CreatePacket<manifest::Autonomy::Telemetry::STATEDISPLAY>(static_cast<uint8_t>(manifest::Core::DISPLAYSTATE::REACHED_GOAL));
+            stTelemPacket    = rovecomm::CreatePacket<manifest::Autonomy::Telemetry::STATEDISPLAY>(static_cast<uint8_t>(manifest::Core::DISPLAYSTATE::REACHED_GOAL));
+            bSendTelemPacket = true;
             // Construct a RoveComm packet with the lighting data.
-            stCorePacket = rovecomm::CreatePacket<manifest::Core::Commands::STATEDISPLAY>(static_cast<uint8_t>(manifest::Core::DISPLAYSTATE::REACHED_GOAL));
+            stCorePacket = rovecomm::CreatePacket<manifest::Core::Commands::BACKDISPLAYSTATE>(static_cast<uint8_t>(manifest::Core::DISPLAYSTATE::REACHED_GOAL));
             break;
         }
         default:
         {
             // Construct a RoveComm packet with the lighting data.
-            stCorePacket = rovecomm::CreatePacket<manifest::Core::Commands::LEDRGB>({0, 0, 0});
+            stCorePacket = rovecomm::CreatePacket<manifest::Core::Commands::BACKRGB>({0, 0, 0});
             break;
         }
     }
@@ -116,8 +120,11 @@ void MultimediaBoard::SendLightingState(MultimediaBoardLightingState eState)
         // Send each packet to the board and to every subscriber.
         network::g_pRoveCommUDPNode->WriteTo(stCorePacket, stIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);
         network::g_pRoveCommUDPNode->Write(stCorePacket);
-        network::g_pRoveCommUDPNode->WriteTo(stTelemPacket, stIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);
-        network::g_pRoveCommUDPNode->Write(stTelemPacket);
+        if (bSendTelemPacket)
+        {
+            // Autonomy telemetry goes to subscribers only; Core already receives BACKDISPLAYSTATE above.
+            network::g_pRoveCommUDPNode->Write(stTelemPacket);
+        }
     }
 }
 
@@ -141,7 +148,7 @@ void MultimediaBoard::SendRGB(RGB stRGBVal)
     // Send RGB values to multimedia board over RoveComm.
     if (network::g_pRoveCommUDPNode)
     {
-        const rovecomm::RoveCommPacket<uint8_t> stPacket = rovecomm::CreatePacket<manifest::Core::Commands::LEDRGB>(
+        const rovecomm::RoveCommPacket<uint8_t> stPacket = rovecomm::CreatePacket<manifest::Core::Commands::BACKRGB>(
             {static_cast<uint8_t>(stRGBVal.dRed), static_cast<uint8_t>(stRGBVal.dGreen), static_cast<uint8_t>(stRGBVal.dBlue)});
         // Send to the board and to every subscriber.
         network::g_pRoveCommUDPNode->WriteTo(stPacket, stIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);

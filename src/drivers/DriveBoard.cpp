@@ -230,9 +230,9 @@ void DriveBoard::SendDrive(const diffdrive::DrivePowers& stDrivePowers, const bo
     if (network::g_pRoveCommUDPNode)
     {
         // Check if we should send packets to the SIM or board.
-        const manifest::AddressEntry& stIPAddress = constants::MODE_SIM ? constants::SIM_IP_ADDRESS : manifest::Core::IP_ADDRESS;
+        const manifest::AddressEntry& stIPAddress = constants::MODE_SIM ? constants::SIM_IP_ADDRESS : manifest::Drive::IP_ADDRESS;
         // Send packet.
-        const rovecomm::RoveCommPacket<float> stPacket = rovecomm::CreatePacket<manifest::Core::Commands::DRIVELEFTRIGHT>(
+        const rovecomm::RoveCommPacket<float> stPacket = rovecomm::CreatePacket<manifest::Drive::Commands::TANKDRIVE>(
             {static_cast<float>(m_stDrivePowers.dLeftDrivePower), static_cast<float>(m_stDrivePowers.dRightDrivePower)});
         // Send to the board and to every subscriber.
         network::g_pRoveCommUDPNode->WriteTo(stPacket, stIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);
@@ -257,11 +257,11 @@ void DriveBoard::SendStop()
     m_stDrivePowers.dRightDrivePower = 0.0;
 
     // Check if we should send packets to the SIM or board.
-    const manifest::AddressEntry& stIPAddress = constants::MODE_SIM ? constants::SIM_IP_ADDRESS : manifest::Core::IP_ADDRESS;
+    const manifest::AddressEntry& stIPAddress = constants::MODE_SIM ? constants::SIM_IP_ADDRESS : manifest::Drive::IP_ADDRESS;
     // Send drive command over RoveComm to drive board.
     if (network::g_pRoveCommUDPNode)
     {
-        const rovecomm::RoveCommPacket<float> stPacket = rovecomm::CreatePacket<manifest::Core::Commands::DRIVELEFTRIGHT>(
+        const rovecomm::RoveCommPacket<float> stPacket = rovecomm::CreatePacket<manifest::Drive::Commands::TANKDRIVE>(
             {static_cast<float>(m_stDrivePowers.dLeftDrivePower), static_cast<float>(m_stDrivePowers.dRightDrivePower)});
         // Send to the board and to every subscriber.
         network::g_pRoveCommUDPNode->WriteTo(stPacket, stIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);

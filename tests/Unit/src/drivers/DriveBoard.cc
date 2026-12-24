@@ -164,3 +164,25 @@ TEST_F(DriveBoardTests, SendStop_StopsTheDrive)
     EXPECT_DOUBLE_EQ(stCurrentPowers.dLeftDrivePower, 0.0);
     EXPECT_DOUBLE_EQ(stCurrentPowers.dRightDrivePower, 0.0);
 }
+
+/******************************************************************************
+ * @brief Verify Rev1 manifest contracts used by DriveBoard and PMS voltage checks.
+ *
+ * @author Targed (ltklionel@gmail.com)
+ * @date 2026-12-24
+ ******************************************************************************/
+TEST_F(DriveBoardTests, Rev1ManifestContracts)
+{
+    static_assert(manifest::Drive::Commands::TANKDRIVE.DATA_ID == 6002);
+    static_assert(manifest::Drive::Commands::TANKDRIVE.DATA_COUNT == 2);
+    static_assert(manifest::Drive::Commands::TANKDRIVE.DATA_TYPE == manifest::DataTypes::FLOAT_T);
+    static_assert(manifest::PMS::Telemetry::VOLTAGE.DATA_ID == 4101);
+    static_assert(manifest::PMS::Telemetry::VOLTAGE.DATA_COUNT == 7);
+    static_assert(manifest::PMS::Telemetry::VOLTAGE.DATA_TYPE == manifest::DataTypes::FLOAT_T);
+
+    static_assert(manifest::Drive::IP_ADDRESS.FIRST_OCTET == 192);
+    static_assert(manifest::Drive::IP_ADDRESS.SECOND_OCTET == 168);
+    static_assert(manifest::Drive::IP_ADDRESS.THIRD_OCTET == 2);
+    static_assert(manifest::Drive::IP_ADDRESS.FOURTH_OCTET == 104);
+    EXPECT_EQ(manifest::Drive::IP_ADDRESS.IP_STR(), "192.168.2.104");
+}
