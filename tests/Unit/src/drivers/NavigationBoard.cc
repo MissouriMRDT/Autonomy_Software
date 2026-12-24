@@ -15,6 +15,7 @@
 #include "../../../../external/rovecomm/src/RoveComm/RoveCommManifest.h"
 #include "../../../../external/rovecomm/src/RoveComm/RoveCommUDP.h"
 #include <chrono>
+#include <functional>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <shared_mutex>
@@ -188,16 +189,15 @@ TEST_F(NavigationBoardTests, Rev1GPSAndCompassLoopback)
     static_assert(manifest::Drive::Telemetry::COMPASSHEADING.DATA_COUNT == 1);
     static_assert(manifest::Drive::Telemetry::COMPASSHEADING.DATA_TYPE == manifest::DataTypes::FLOAT_T);
 
-    struct RoveCommScopeGuard
+    struct ScopeExit
     {
-            NavigationBoardTests* pFixture;
+            std::function<void()> fnOnExit;
 
-            explicit RoveCommScopeGuard(NavigationBoardTests* pSelf) : pFixture(pSelf) { pFixture->SetupRoveComm(); }
-
-            ~RoveCommScopeGuard() { pFixture->TeardownRoveComm(); }
+            ~ScopeExit() { fnOnExit(); }
     };
 
-    const RoveCommScopeGuard stRoveCommGuard(this);
+    const ScopeExit stRoveCommGuard{[this]() { this->TeardownRoveComm(); }};
+    this->SetupRoveComm();
     const manifest::AddressEntry stLoopback{127, 0, 0, 1};
     {
         NavigationBoard stNavBoard;
