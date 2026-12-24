@@ -5,9 +5,7 @@
  *      A producer thread copies each new value into a pooled, reference-counted,
  *      immutable snapshot and stores it atomically; any number of consumer threads read
  *      the newest snapshot on their own schedule, never waiting for the producer to finish
- *      an iteration and never forcing it to wait for them to finish reading. This single
- *      primitive replaces the per-consumer request/queue/promise fan-out that the camera
- *      and detector classes previously reimplemented.
+ *      an iteration and never forcing it to wait for them to finish reading.
  *
  *      WHAT "NON-BLOCKING" DOES AND DOES NOT MEAN HERE. The guarantee this channel makes is
  *      about the DATA, not about the pointer swap: a consumer reading frame N never delays
@@ -69,18 +67,9 @@
 
 /// \endcond
 
-// This channel requires a real std::atomic<std::shared_ptr<T>>, which libstdc++ provides
-// from GCC 12 on. There used to be a fallback here to the pre-C++20 free-function
-// shared_ptr atomics for the GCC 10 toolchain. It was correct but quietly bad: libstdc++
-// implements those with a PROCESS-GLOBAL table of 16 spinlocks hashed on the pointer's
-// address, so unrelated channels - a camera's frame channel and a detector's overlay
-// channel, say - could serialize against each other purely by address collision. Measured
-// on the dev container, eight readers on eight separate channels cost 47.7 ns per Get()
-// on that path versus a flat 7.8 ns with the real specialization. The free functions are
-// also deprecated in C++20 and removed in C++26.
-//
-// CMakeLists.txt enforces GCC >= 12 for exactly this reason; this is the backstop for
-// anyone building outside it.
+// This channel requires a real std::atomic<std::shared_ptr<T>>, which libstdc++ provides from
+// GCC 12 on. The older free-function shared_ptr atomics are not a substitute: libstdc++ backs
+// them with a process-global table of 16 locks, so unrelated channels can block each other.
 #if !defined(__cpp_lib_atomic_shared_ptr) || (__cpp_lib_atomic_shared_ptr < 201711L)
 #error "pubsub::Publisher requires std::atomic<std::shared_ptr<T>> (libstdc++ 12 / GCC 12+). \
 Install g++-12 and configure with -DCMAKE_CXX_COMPILER=g++-12."
@@ -276,24 +265,33 @@ namespace pubsub
                     }
                 }
 
-                // The newest published snapshot. Requires libstdc++ 12+ (see the #error at the
-                // top of this file for why there is no longer a fallback).
+                // The newest published snapshot. Requires libstdc++ 12+ (see the #error at the top of this file).
                 std::atomic<SharedSnapshot<T>> atomLatest;
 
                 // Wake-up channel for Reader::WaitForNewer(). Only threads that choose to block
-                // ever touch these, so a channel nobody waits on pays nothing beyond one
-                // relaxed atomic read per Publish().
+                // ever touch these, so a channel nobody waits on pays only for one fence and one
+                // atomic read per Publish().
                 std::mutex muWaiters;                     // Guards the condition variable only.
                 std::condition_variable cdNewSnapshot;    // Notified once per publish.
                 std::atomic<long> nWaiterCount{0};        // Live WaitForNewer() calls; lets Publish() skip notify.
 
                 /******************************************************************************
                  * @brief Atomically load the newest snapshot with acquire ordering.
+                 *
+                 * @return SharedSnapshot<T> - The newest snapshot, or nullptr if nothing has been published.
+                 *
+                 * @author clayjay3 (claytonraycowen@gmail.com)
+                 * @date 2026-07-24
                  ******************************************************************************/
                 SharedSnapshot<T> LoadLatest() const { return atomLatest.load(std::memory_order_acquire); }
 
                 /******************************************************************************
                  * @brief Atomically store the newest snapshot with release ordering.
+                 *
+                 * @param pSnapshot - The snapshot to make visible to readers.
+                 *
+                 * @author clayjay3 (claytonraycowen@gmail.com)
+                 * @date 2026-07-24
                  ******************************************************************************/
                 void StoreLatest(SharedSnapshot<T> pSnapshot) { atomLatest.store(std::move(pSnapshot), std::memory_order_release); }
 
@@ -302,13 +300,18 @@ namespace pubsub
                  *      StoreLatest() so a woken waiter is guaranteed to see the new snapshot.
                  *
                  * @note Skipped entirely when no consumer is waiting, so the common case
-                 *      (everyone polls once per loop iteration) costs one relaxed load.
+                 *      (everyone polls once per loop iteration) never touches the lock.
                  *
                  * @author clayjay3 (claytonraycowen@gmail.com)
                  * @date 2026-09-07
                  ******************************************************************************/
                 void NotifyWaiters()
                 {
+                    // Pairs with the fence in Reader::WaitForNewer(). Without it the waiter count could be
+                    // read before the new snapshot is visible, so a consumer that is just starting to wait
+                    // could miss both the snapshot and the wake-up and sleep for its whole timeout.
+                    std::atomic_thread_fence(std::memory_order_seq_cst);
+
                     // Nobody is blocked; skip the lock and the notify entirely.
                     if (nWaiterCount.load(std::memory_order_acquire) <= 0)
                     {
@@ -533,6 +536,9 @@ namespace pubsub
                 // Register as a waiter so Publish() knows it has to notify. Held for the whole
                 // wait, including early returns, by the guard below.
                 m_pChannel->nWaiterCount.fetch_add(1, std::memory_order_acq_rel);
+                // Pairs with the fence in Channel::NotifyWaiters(): either the producer sees this waiter, or the
+                // check below sees the producer's new snapshot.
+                std::atomic_thread_fence(std::memory_order_seq_cst);
 
                 // Decrement on every exit path, exception included.
                 struct WaiterGuard
@@ -807,8 +813,7 @@ namespace pubsub
                 // Atomically store the (now immutable) snapshot as the newest value.
                 m_pChannel->StoreLatest(SharedSnapshot<T>(std::move(pSnapshot)));
 
-                // Wake anyone blocked in Reader::WaitForNewer(). Costs one relaxed load when
-                // nobody is waiting, which is the normal case.
+                // Wake anyone blocked in Reader::WaitForNewer().
                 m_pChannel->NotifyWaiters();
             }
 
