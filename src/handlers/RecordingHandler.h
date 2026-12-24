@@ -12,6 +12,7 @@
 #define RECORDING_HANDLER_H
 
 #include "../interfaces/BasicCamera.hpp"
+#include "../util/threading/Publisher.hpp"
 #include "../vision/aruco/TagDetector.h"
 #include "../vision/cameras/ZEDCam.h"
 #include "../vision/objects/ObjectDetector.h"
@@ -79,6 +80,7 @@ class RecordingHandler : public AutonomyThread<void>
         void RequestAndWriteTagDetectorFrames();
         void UpdateRecordableObjectDetectors();
         void RequestAndWriteObjectDetectorFrames();
+        void WriteFrameToVideo(const int nFeedIndex);
 
         /////////////////////////////////////////
         // Declare private class member variables.
@@ -93,7 +95,15 @@ class RecordingHandler : public AutonomyThread<void>
         std::vector<cv::VideoWriter> m_vCameraWriters;
         std::vector<bool> m_vRecordingToggles;
         std::vector<cv::Mat> m_vFrames;
-        std::vector<cv::cuda::GpuMat> m_vGPUFrames;
-        std::vector<std::future<bool>> m_vFrameFutures;
+
+        // Read handles for the publish-latest channels this handler records from. A camera or
+        // detector only produces a data type while at least one Reader for it is alive, so these
+        // are taken when a feed's recording is enabled and released when it is disabled. The
+        // handle is also the only way to read the channel, so demand and reads cannot drift apart.
+        // Two vectors because a feed is either a cv::Mat channel (BasicCam, or a ZED in CPU mode,
+        // or a detector overlay) or a cv::cuda::GpuMat channel (a ZED in GPU mode); only one entry
+        // per feed index is ever active.
+        std::vector<pubsub::Reader<cv::Mat>> m_vFrameReadersCPU;
+        std::vector<pubsub::Reader<cv::cuda::GpuMat>> m_vFrameReadersGPU;
 };
 #endif

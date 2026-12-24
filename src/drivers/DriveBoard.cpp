@@ -283,22 +283,34 @@ void DriveBoard::SendStop()
  ******************************************************************************/
 float DriveBoard::VariableDriveEffort()
 {
-    // Get pointer to camera.
-    std::shared_ptr<ZEDCamera> ExampleZEDCam1 = globals::g_pCameraHandler->GetZED(CameraHandler::ZEDCamName::eHeadMainCam);
-    // Declare data structures to store data in.
-    sl::SensorsData slSensorData;
+    // Default multiplier used when no sensor data is available yet, or when there is no
+    // camera to read from at all.
+    float fMultiplier = 1;
 
-    // Put in a request to have our empty sensors data variable filled with the most recent data from the camera.
-    std::future<bool> fuCopyStatus = ExampleZEDCam1->RequestSensorsCopy(slSensorData);
-    float fMultiplier              = 1;
+    // Get pointer to camera. This can legitimately be null - the camera handler may not be
+    // constructed yet during startup, and some builds have no head camera - so check before
+    // dereferencing. std::call_once would otherwise latch a segfault on the very first call.
+    std::shared_ptr<ZEDCamera> pMainCamera = globals::g_pCameraHandler != nullptr ? globals::g_pCameraHandler->GetZED(CameraHandler::ZEDCamName::eHeadMainCam) : nullptr;
+    if (pMainCamera == nullptr)
+    {
+        // No camera to read slope from; drive at the undamped multiplier.
+        return fMultiplier;
+    }
 
-    // Now we are ready to use the sensors data, let's make sure we have it or wait until we do.
-    if (fuCopyStatus.get())
+    // Register demand for the camera's sensor data exactly once. The camera only retrieves and
+    // publishes sensor data while a Reader is alive, and this member holds ours for the
+    // lifetime of the DriveBoard.
+    std::call_once(m_ocSensorReaderOnce, [this, &pMainCamera]() { m_rdMainCamSensors = pMainCamera->GetSensorsReader(); });
+
+    // Load the newest published sensor snapshot once into a local. Non-blocking;
+    // null until the camera has published its first sensor snapshot.
+    pubsub::SharedSnapshot<sl::SensorsData> pSensorSnapshot = m_rdMainCamSensors.Get();
+    if (pSensorSnapshot != nullptr)
     {
         // Declare roll, pitch, yaw from sensor data
-        float fRoll  = fabs(slSensorData.imu.pose.getEulerAngles(false).z);
-        float fPitch = fabs(slSensorData.imu.pose.getEulerAngles(false).x);
-        float fYaw   = slSensorData.imu.pose.getEulerAngles(false).y;
+        float fRoll  = fabs(pSensorSnapshot->tData.imu.pose.getEulerAngles(false).z);
+        float fPitch = fabs(pSensorSnapshot->tData.imu.pose.getEulerAngles(false).x);
+        float fYaw   = pSensorSnapshot->tData.imu.pose.getEulerAngles(false).y;
 
         // Calculate the risk factor to be applied to the linear polarization equation
         float fTheta = fRoll * (m_fRoll_w) + fPitch * (m_fPitch_w) + fYaw * (m_fYaw_w);

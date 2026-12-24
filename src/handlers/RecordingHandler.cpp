@@ -32,6 +32,8 @@ RecordingHandler::RecordingHandler(RecordingMode eRecordingMode)
     m_eRecordingMode = eRecordingMode;
     // Set max FPS of the ThreadedContinuousCode method.
     this->SetMainThreadIPSLimit(constants::RECORDER_FPS);
+    // Name the OS thread so debuggers and system tools (gdb, htop) can identify it.
+    this->SetMainThreadName("Recorder");
 
     // Resize vectors to match number of video feeds.
     switch (eRecordingMode)
@@ -46,8 +48,8 @@ RecordingHandler::RecordingHandler(RecordingMode eRecordingMode)
             m_vCameraWriters.resize(m_nTotalVideoFeeds);
             m_vRecordingToggles.resize(m_nTotalVideoFeeds);
             m_vFrames.resize(m_nTotalVideoFeeds);
-            m_vGPUFrames.resize(m_nTotalVideoFeeds);
-            m_vFrameFutures.resize(m_nTotalVideoFeeds);
+            m_vFrameReadersCPU.resize(m_nTotalVideoFeeds);
+            m_vFrameReadersGPU.resize(m_nTotalVideoFeeds);
             break;
 
         // RecordingHandler was initialized to record feeds from the TagDetectionHandler.
@@ -59,7 +61,8 @@ RecordingHandler::RecordingHandler(RecordingMode eRecordingMode)
             m_vCameraWriters.resize(m_nTotalVideoFeeds);
             m_vRecordingToggles.resize(m_nTotalVideoFeeds);
             m_vFrames.resize(m_nTotalVideoFeeds);
-            m_vFrameFutures.resize(m_nTotalVideoFeeds);
+            m_vFrameReadersCPU.resize(m_nTotalVideoFeeds);
+            m_vFrameReadersGPU.resize(m_nTotalVideoFeeds);
             break;
 
         // RecordingHandler was initialized to record feeds from the TagDetectionHandler.
@@ -71,7 +74,8 @@ RecordingHandler::RecordingHandler(RecordingMode eRecordingMode)
             m_vCameraWriters.resize(m_nTotalVideoFeeds);
             m_vRecordingToggles.resize(m_nTotalVideoFeeds);
             m_vFrames.resize(m_nTotalVideoFeeds);
-            m_vFrameFutures.resize(m_nTotalVideoFeeds);
+            m_vFrameReadersCPU.resize(m_nTotalVideoFeeds);
+            m_vFrameReadersGPU.resize(m_nTotalVideoFeeds);
             break;
 
         default:
@@ -184,6 +188,14 @@ void RecordingHandler::UpdateRecordableCameras()
         {
             // Set recording toggle.
             m_vRecordingToggles[nCamera - 1] = true;
+            // Take a read handle on this camera's frames if we have not already. The camera only
+            // retrieves and publishes frames while a Reader is alive, so this is what makes the
+            // feed available to us at all.
+            if (!m_vFrameReadersCPU[nCamera - 1].IsActive())
+            {
+                // Take a persistent read handle for this feed.
+                m_vFrameReadersCPU[nCamera - 1] = pBasicCamera->GetFrameReader();
+            }
             // Setup VideoWriter if needed.
             if (!m_vCameraWriters[nCamera - 1].isOpened())
             {
@@ -231,6 +243,8 @@ void RecordingHandler::UpdateRecordableCameras()
         {
             // Set recording toggle.
             m_vRecordingToggles[nCamera - 1] = false;
+            // Drop our demand so the camera stops doing work nobody is recording.
+            m_vFrameReadersCPU[nCamera - 1].Release();
         }
     }
 
@@ -249,6 +263,23 @@ void RecordingHandler::UpdateRecordableCameras()
         {
             // Set recording toggle.
             m_vRecordingToggles[nCamera + nIndexOffset] = true;
+            // Take a read handle on this camera's frames if we have not already, on whichever
+            // memory channel the camera is configured for. The camera only retrieves and publishes
+            // frames while a Reader is alive, so this is what makes the feed available to us.
+            if (!m_vFrameReadersCPU[nCamera + nIndexOffset].IsActive() && !m_vFrameReadersGPU[nCamera + nIndexOffset].IsActive())
+            {
+                // Take a persistent read handle on the matching memory channel.
+                if (pZEDCamera->GetUsingGPUMem())
+                {
+                    // GPU memory mode: read the GPU frame channel.
+                    m_vFrameReadersGPU[nCamera + nIndexOffset] = pZEDCamera->GetFrameGPUReader();
+                }
+                else
+                {
+                    // CPU memory mode: read the CPU frame channel.
+                    m_vFrameReadersCPU[nCamera + nIndexOffset] = pZEDCamera->GetFrameCPUReader();
+                }
+            }
             // Setup VideoWriter if needed.
             if (!m_vCameraWriters[nCamera + nIndexOffset].isOpened())
             {
@@ -298,13 +329,19 @@ void RecordingHandler::UpdateRecordableCameras()
         {
             // Set recording toggle.
             m_vRecordingToggles[nCamera + nIndexOffset] = false;
+            // Drop our demand so the camera stops doing work nobody is recording.
+            m_vFrameReadersCPU[nCamera + nIndexOffset].Release();
+            m_vFrameReadersGPU[nCamera + nIndexOffset].Release();
         }
     }
 }
 
 /******************************************************************************
- * @brief This method is used internally by the RecordingHandler to request and write
- *      frames to from the cameras stored in the member variable vectors.
+ * @brief This method is used internally by the RecordingHandler to read and write the
+ *      newest published frame from each camera stored in the member variable vectors.
+ *
+ *      Each read is a non-blocking load of the camera's newest immutable snapshot, so this
+ *      never blocks on a camera's loop and no camera does any per-recorder copy work.
  *
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
@@ -312,117 +349,106 @@ void RecordingHandler::UpdateRecordableCameras()
  ******************************************************************************/
 void RecordingHandler::RequestAndWriteCameraFrames()
 {
-    // Loop through total number of cameras and request frames.
+    // Loop through total number of cameras, read the newest frame, and write it.
     for (int nIter = 0; nIter < m_nTotalVideoFeeds; ++nIter)
     {
         // Check if recording for the camera at this index is enabled.
-        if (m_vRecordingToggles[nIter])
+        if (!m_vRecordingToggles[nIter])
         {
-            // Check if the camera at the current index is a BasicCam or ZEDCam.
-            if (m_vBasicCameras[nIter] != nullptr)
+            // Nothing to record for this feed.
+            continue;
+        }
+
+        // Check if the camera at the current index is a BasicCam or ZEDCam.
+        if (m_vBasicCameras[nIter] != nullptr)
+        {
+            // Load the newest published frame snapshot once into a local.
+            pubsub::SharedSnapshot<cv::Mat> pSnapshot = m_vFrameReadersCPU[nIter].Get();
+            // Nothing has been published yet.
+            if (pSnapshot == nullptr)
             {
-                // Request frame.
-                m_vFrameFutures[nIter] = m_vBasicCameras[nIter]->RequestFrameCopy(m_vFrames[nIter]);
+                // Skip this feed for this iteration.
+                continue;
             }
-            else if (m_vZEDCameras[nIter] != nullptr)
+            // Deep copy the immutable snapshot into our working frame before converting it.
+            pSnapshot->tData.copyTo(m_vFrames[nIter]);
+        }
+        else if (m_vZEDCameras[nIter] != nullptr)
+        {
+            // Check if the camera is setup to use CPU or GPU mats.
+            if (m_vZEDCameras[nIter]->GetUsingGPUMem())
             {
-                // Check if the camera is setup to use CPU or GPU mats.
-                if (m_vZEDCameras[nIter]->GetUsingGPUMem())
+                // Load the newest published GPU frame snapshot once into a local.
+                pubsub::SharedSnapshot<cv::cuda::GpuMat> pSnapshot = m_vFrameReadersGPU[nIter].Get();
+                // Nothing has been published yet.
+                if (pSnapshot == nullptr)
                 {
-                    // Grab frames from camera.
-                    m_vFrameFutures[nIter] = m_vZEDCameras[nIter]->RequestFrameCopy(m_vGPUFrames[nIter]);
+                    // Skip this feed for this iteration.
+                    continue;
                 }
-                else
+                // Download from GPU memory. Done here, on this thread, off the camera's critical path.
+                pSnapshot->tData.download(m_vFrames[nIter]);
+            }
+            else
+            {
+                // Load the newest published CPU frame snapshot once into a local.
+                pubsub::SharedSnapshot<cv::Mat> pSnapshot = m_vFrameReadersCPU[nIter].Get();
+                // Nothing has been published yet.
+                if (pSnapshot == nullptr)
                 {
-                    // Grab frames from camera.
-                    m_vFrameFutures[nIter] = m_vZEDCameras[nIter]->RequestFrameCopy(m_vFrames[nIter]);
+                    // Skip this feed for this iteration.
+                    continue;
                 }
+                // Deep copy the immutable snapshot into our working frame before converting it.
+                pSnapshot->tData.copyTo(m_vFrames[nIter]);
             }
         }
-    }
+        else
+        {
+            // No camera stored at this index.
+            continue;
+        }
 
-    // Loop through cameras and wait for frame requests to be fulfilled.
-    for (int nIter = 0; nIter < m_nTotalVideoFeeds; ++nIter)
+        // Normalize the frame to 3 channel BGR and write it out.
+        this->WriteFrameToVideo(nIter);
+    }
+}
+
+/******************************************************************************
+ * @brief Convert the working frame at the given feed index to the 3 channel BGR format
+ *      the VideoWriter requires, and write it out. Shared by the camera, tag detector,
+ *      and object detector recording paths.
+ *
+ * @param nFeedIndex - The index of the video feed whose working frame should be written.
+ *
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-26
+ ******************************************************************************/
+void RecordingHandler::WriteFrameToVideo(const int nFeedIndex)
+{
+    // Nothing to write for an empty frame.
+    if (m_vFrames[nFeedIndex].empty())
     {
-        // Check if recording for the camera at this index is enabled.
-        if (m_vRecordingToggles[nIter])
-        {
-            // Check if the camera at the current index is a BasicCam or ZEDCam.
-            if (m_vBasicCameras[nIter] != nullptr)
-            {
-                // Wait for future to be fulfilled.
-                if (m_vFrameFutures[nIter].get() && !m_vFrames[nIter].empty())
-                {
-                    // Check if this is a grayscale or color image.
-                    if (m_vFrames[nIter].channels() == 1)
-                    {
-                        // Convert frame from 1 channel grayscale to 3 channel BGR.
-                        cv::cvtColor(m_vFrames[nIter], m_vFrames[nIter], cv::COLOR_GRAY2BGR);
-                    }
-                    // Check if this has an alpha channel.
-                    else if (m_vFrames[nIter].channels() == 4)
-                    {
-                        // Convert from from 4 channels to 3 channels.
-                        cv::cvtColor(m_vFrames[nIter], m_vFrames[nIter], cv::COLOR_BGRA2BGR);
-                    }
-
-                    // Write frame to OpenCV video writer.
-                    m_vCameraWriters[nIter].write(m_vFrames[nIter]);
-                }
-            }
-            else if (m_vZEDCameras[nIter] != nullptr)
-            {
-                // Check if the camera is setup to use CPU or GPU mats.
-                if (m_vZEDCameras[nIter]->GetUsingGPUMem())
-                {
-                    // Wait for future to be fulfilled.
-                    if (m_vFrameFutures[nIter].get() && !m_vGPUFrames[nIter].empty())
-                    {
-                        // Download GPU mat frame to normal mat.
-                        m_vGPUFrames[nIter].download(m_vFrames[nIter]);
-
-                        // Check if this is a grayscale or color image.
-                        if (m_vFrames[nIter].channels() == 1)
-                        {
-                            // Convert frame from 1 channel grayscale to 3 channel BGR.
-                            cv::cvtColor(m_vFrames[nIter], m_vFrames[nIter], cv::COLOR_GRAY2BGR);
-                        }
-                        // Check if this has an alpha channel.
-                        else if (m_vFrames[nIter].channels() == 4)
-                        {
-                            // Convert from from 4 channels to 3 channels.
-                            cv::cvtColor(m_vFrames[nIter], m_vFrames[nIter], cv::COLOR_BGRA2BGR);
-                        }
-
-                        // Write frame to OpenCV video writer.
-                        m_vCameraWriters[nIter].write(m_vFrames[nIter]);
-                    }
-                }
-                else
-                {
-                    // Wait for future to be fulfilled.
-                    if (m_vFrameFutures[nIter].get() && !m_vFrames[nIter].empty())
-                    {
-                        // Check if this is a grayscale or color image.
-                        if (m_vFrames[nIter].channels() == 1)
-                        {
-                            // Convert frame from 1 channel grayscale to 3 channel BGR.
-                            cv::cvtColor(m_vFrames[nIter], m_vFrames[nIter], cv::COLOR_GRAY2BGR);
-                        }
-                        // Check if this has an alpha channel.
-                        else if (m_vFrames[nIter].channels() == 4)
-                        {
-                            // Convert from from 4 channels to 3 channels.
-                            cv::cvtColor(m_vFrames[nIter], m_vFrames[nIter], cv::COLOR_BGRA2BGR);
-                        }
-
-                        // Write frame to OpenCV video writer.
-                        m_vCameraWriters[nIter].write(m_vFrames[nIter]);
-                    }
-                }
-            }
-        }
+        // Skip this write.
+        return;
     }
+
+    // Check if this is a grayscale or color image.
+    if (m_vFrames[nFeedIndex].channels() == 1)
+    {
+        // Convert frame from 1 channel grayscale to 3 channel BGR.
+        cv::cvtColor(m_vFrames[nFeedIndex], m_vFrames[nFeedIndex], cv::COLOR_GRAY2BGR);
+    }
+    // Check if this has an alpha channel.
+    else if (m_vFrames[nFeedIndex].channels() == 4)
+    {
+        // Convert from from 4 channels to 3 channels.
+        cv::cvtColor(m_vFrames[nFeedIndex], m_vFrames[nFeedIndex], cv::COLOR_BGRA2BGR);
+    }
+
+    // Write frame to OpenCV video writer.
+    m_vCameraWriters[nFeedIndex].write(m_vFrames[nFeedIndex]);
 }
 
 /******************************************************************************
@@ -448,6 +474,13 @@ void RecordingHandler::UpdateRecordableTagDetectors()
         {
             // Set recording toggle.
             m_vRecordingToggles[nDetector - 1] = true;
+            // Take a read handle on this detector's overlay frames if we have not already. The
+            // detector only clones and publishes overlays while a Reader is alive.
+            if (!m_vFrameReadersCPU[nDetector - 1].IsActive())
+            {
+                // Take a persistent read handle for this feed.
+                m_vFrameReadersCPU[nDetector - 1] = pTagDetector->GetDetectionOverlayReader();
+            }
             // Setup VideoWriter if needed.
             if (!m_vCameraWriters[nDetector - 1].isOpened())
             {
@@ -495,13 +528,17 @@ void RecordingHandler::UpdateRecordableTagDetectors()
         {
             // Set recording toggle.
             m_vRecordingToggles[nDetector - 1] = false;
+            // Drop our demand so the detector stops cloning overlays nobody is recording.
+            m_vFrameReadersCPU[nDetector - 1].Release();
         }
     }
 }
 
 /******************************************************************************
- * @brief This method is used internally by the RecordingHandler to request and write
- *      frames to from the TagDetectors stored in the member variable vectors.
+ * @brief This method is used internally by the RecordingHandler to read and write the
+ *      newest published detection-overlay frame from each TagDetector stored in the
+ *      member variable vectors. Each read is a non-blocking load of the detector's newest
+ *      immutable snapshot and never blocks on the detector's loop.
  *
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
@@ -509,43 +546,29 @@ void RecordingHandler::UpdateRecordableTagDetectors()
  ******************************************************************************/
 void RecordingHandler::RequestAndWriteTagDetectorFrames()
 {
-    // Loop through total number of cameras and request frames.
+    // Loop through total number of detectors, read the newest overlay frame, and write it.
     for (int nIter = 0; nIter < m_nTotalVideoFeeds; ++nIter)
     {
-        // Check if recording for the camera at this index is enabled and tag detector at index is not null.
-        if (m_vRecordingToggles[nIter] && m_vTagDetectors[nIter] != nullptr)
+        // Check if recording for the detector at this index is enabled and the detector exists.
+        if (!m_vRecordingToggles[nIter] || m_vTagDetectors[nIter] == nullptr)
         {
-            // Request frame.
-            m_vFrameFutures[nIter] = m_vTagDetectors[nIter]->RequestDetectionOverlayFrame(m_vFrames[nIter]);
+            // Nothing to record for this feed.
+            continue;
         }
-    }
 
-    // Loop through cameras and wait for frame requests to be fulfilled.
-    for (int nIter = 0; nIter < m_nTotalVideoFeeds; ++nIter)
-    {
-        // Check if recording for the camera at this index is enabled and tag detector is not null.
-        if (m_vRecordingToggles[nIter] && m_vTagDetectors[nIter] != nullptr)
+        // Load the newest published overlay snapshot once into a local.
+        pubsub::SharedSnapshot<cv::Mat> pSnapshot = m_vFrameReadersCPU[nIter].Get();
+        // Nothing has been published yet.
+        if (pSnapshot == nullptr)
         {
-            // Wait for future to be fulfilled.
-            if (m_vFrameFutures[nIter].get() && !m_vFrames[nIter].empty())
-            {
-                // Check if this is a grayscale or color image.
-                if (m_vFrames[nIter].channels() == 1)
-                {
-                    // Convert frame from 1 channel grayscale to 3 channel BGR.
-                    cv::cvtColor(m_vFrames[nIter], m_vFrames[nIter], cv::COLOR_GRAY2BGR);
-                }
-                // Check if this has an alpha channel.
-                else if (m_vFrames[nIter].channels() == 4)
-                {
-                    // Convert from from 4 channels to 3 channels.
-                    cv::cvtColor(m_vFrames[nIter], m_vFrames[nIter], cv::COLOR_BGRA2BGR);
-                }
-
-                // Write frame to OpenCV video writer.
-                m_vCameraWriters[nIter].write(m_vFrames[nIter]);
-            }
+            // Skip this feed for this iteration.
+            continue;
         }
+        // Deep copy the immutable snapshot into our working frame before converting it.
+        pSnapshot->tData.copyTo(m_vFrames[nIter]);
+
+        // Normalize the frame to 3 channel BGR and write it out.
+        this->WriteFrameToVideo(nIter);
     }
 }
 
@@ -575,6 +598,13 @@ void RecordingHandler::UpdateRecordableObjectDetectors()
         {
             // Set recording toggle.
             m_vRecordingToggles[nDetector - 1] = true;
+            // Take a read handle on this detector's overlay frames if we have not already. The
+            // detector only clones and publishes overlays while a Reader is alive.
+            if (!m_vFrameReadersCPU[nDetector - 1].IsActive())
+            {
+                // Take a persistent read handle for this feed.
+                m_vFrameReadersCPU[nDetector - 1] = pObjectDetector->GetDetectionOverlayReader();
+            }
             // Setup VideoWriter if needed.
             if (!m_vCameraWriters[nDetector - 1].isOpened())
             {
@@ -622,13 +652,17 @@ void RecordingHandler::UpdateRecordableObjectDetectors()
         {
             // Set recording toggle.
             m_vRecordingToggles[nDetector - 1] = false;
+            // Drop our demand so the detector stops cloning overlays nobody is recording.
+            m_vFrameReadersCPU[nDetector - 1].Release();
         }
     }
 }
 
 /******************************************************************************
- * @brief This method is used internally by the RecordingHandler to request and write
- *      frames to from the ObjectDetectors stored in the member variable vectors.
+ * @brief This method is used internally by the RecordingHandler to read and write the
+ *      newest published detection-overlay frame from each ObjectDetector stored in the
+ *      member variable vectors. Each read is a non-blocking load of the detector's newest
+ *      immutable snapshot and never blocks on the detector's loop.
  *
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
@@ -636,43 +670,29 @@ void RecordingHandler::UpdateRecordableObjectDetectors()
  ******************************************************************************/
 void RecordingHandler::RequestAndWriteObjectDetectorFrames()
 {
-    // Loop through total number of cameras and request frames.
+    // Loop through total number of detectors, read the newest overlay frame, and write it.
     for (int nIter = 0; nIter < m_nTotalVideoFeeds; ++nIter)
     {
-        // Check if recording for the camera at this index is enabled and tag detector at index is not null.
-        if (m_vRecordingToggles[nIter] && m_vObjectDetectors[nIter] != nullptr)
+        // Check if recording for the detector at this index is enabled and the detector exists.
+        if (!m_vRecordingToggles[nIter] || m_vObjectDetectors[nIter] == nullptr)
         {
-            // Request frame.
-            m_vFrameFutures[nIter] = m_vObjectDetectors[nIter]->RequestDetectionOverlayFrame(m_vFrames[nIter]);
+            // Nothing to record for this feed.
+            continue;
         }
-    }
 
-    // Loop through cameras and wait for frame requests to be fulfilled.
-    for (int nIter = 0; nIter < m_nTotalVideoFeeds; ++nIter)
-    {
-        // Check if recording for the camera at this index is enabled and tag detector is not null.
-        if (m_vRecordingToggles[nIter] && m_vObjectDetectors[nIter] != nullptr)
+        // Load the newest published overlay snapshot once into a local.
+        pubsub::SharedSnapshot<cv::Mat> pSnapshot = m_vFrameReadersCPU[nIter].Get();
+        // Nothing has been published yet.
+        if (pSnapshot == nullptr)
         {
-            // Wait for future to be fulfilled.
-            if (m_vFrameFutures[nIter].get() && !m_vFrames[nIter].empty())
-            {
-                // Check if this is a grayscale or color image.
-                if (m_vFrames[nIter].channels() == 1)
-                {
-                    // Convert frame from 1 channel grayscale to 3 channel BGR.
-                    cv::cvtColor(m_vFrames[nIter], m_vFrames[nIter], cv::COLOR_GRAY2BGR);
-                }
-                // Check if this has an alpha channel.
-                else if (m_vFrames[nIter].channels() == 4)
-                {
-                    // Convert from from 4 channels to 3 channels.
-                    cv::cvtColor(m_vFrames[nIter], m_vFrames[nIter], cv::COLOR_BGRA2BGR);
-                }
-
-                // Write frame to OpenCV video writer.
-                m_vCameraWriters[nIter].write(m_vFrames[nIter]);
-            }
+            // Skip this feed for this iteration.
+            continue;
         }
+        // Deep copy the immutable snapshot into our working frame before converting it.
+        pSnapshot->tData.copyTo(m_vFrames[nIter]);
+
+        // Normalize the frame to 3 channel BGR and write it out.
+        this->WriteFrameToVideo(nIter);
     }
 }
 

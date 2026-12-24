@@ -98,16 +98,61 @@ void RunExample()
         pExampleZEDCam1->EnableSpatialMapping();
     }
 
-    // Declare mats to store images in.
+    // Whether this camera hands out GPU or CPU mats. Decides which channels we subscribe to.
+    const bool bUsingGPUMem = pExampleZEDCam1->GetUsingGPUMem();
+
+    // Register demand for every channel we read. The camera retrieves NOTHING for a channel with
+    // no subscribers, so these handles are what actually turn each retrieval on. Hold them for as
+    // long as we want the data.
+    // Only the handle matching the camera's memory mode is taken; the other stays
+    // default constructed and inactive.
+    pubsub::Reader<cv::Mat> rdFrameCPU;
+    pubsub::Reader<cv::cuda::GpuMat> rdFrameGPU;
+    if (bUsingGPUMem)
+    {
+        // Take the GPU channel handle.
+        rdFrameGPU = pExampleZEDCam1->GetFrameGPUReader();
+    }
+    else
+    {
+        // Take the CPU channel handle.
+        rdFrameCPU = pExampleZEDCam1->GetFrameCPUReader();
+    }
+    // Only the handle matching the camera's memory mode is taken; the other stays
+    // default constructed and inactive.
+    pubsub::Reader<cv::Mat> rdDepthImageCPU;
+    pubsub::Reader<cv::cuda::GpuMat> rdDepthImageGPU;
+    if (bUsingGPUMem)
+    {
+        // Take the GPU channel handle.
+        rdDepthImageGPU = pExampleZEDCam1->GetDepthImageGPUReader();
+    }
+    else
+    {
+        // Take the CPU channel handle.
+        rdDepthImageCPU = pExampleZEDCam1->GetDepthImageCPUReader();
+    }
+    // Only the handle matching the camera's memory mode is taken; the other stays
+    // default constructed and inactive.
+    pubsub::Reader<cv::Mat> rdPointCloudCPU;
+    pubsub::Reader<cv::cuda::GpuMat> rdPointCloudGPU;
+    if (bUsingGPUMem)
+    {
+        // Take the GPU channel handle.
+        rdPointCloudGPU = pExampleZEDCam1->GetPointCloudGPUReader();
+    }
+    else
+    {
+        // Take the CPU channel handle.
+        rdPointCloudCPU = pExampleZEDCam1->GetPointCloudCPUReader();
+    }
+    pubsub::Reader<ZEDCamera::Pose> rdPose = pExampleZEDCam1->GetPoseReader();
+
+    // Declare mats to store our own working copies in.
     cv::Mat cvNormalFrame1;
     cv::Mat cvDepthFrame1;
     cv::Mat cvPointCloud1;
     cv::Mat cvPointCloudColor1;
-    cv::cuda::GpuMat cvGPUNormalFrame1;
-    cv::cuda::GpuMat cvGPUDepthFrame1;
-    cv::cuda::GpuMat cvGPUPointCloud1;
-    // Declare other data types to store data in.
-    ZEDCam::Pose stPose;
 
     // Declare FPS counter.
     IPS FPS = IPS();
@@ -124,41 +169,45 @@ void RunExample()
     // Loop forever, or until user hits ESC.
     while (true)
     {
-        // Create instance variables.
-        std::future<bool> fuFrameCopyStatus;
-        std::future<bool> fuDepthCopyStatus;
-        std::future<bool> fuPointCloudCopyStatus;
+        // Whether all three imagery channels produced something we can work with this iteration.
+        bool bHaveNewImagery = false;
 
         // Check if the camera is setup to use CPU or GPU mats.
-        if (pExampleZEDCam1->GetUsingGPUMem())
+        if (bUsingGPUMem)
         {
-            // Grab frames from camera.
-            fuFrameCopyStatus      = pExampleZEDCam1->RequestFrameCopy(cvGPUNormalFrame1);
-            fuDepthCopyStatus      = pExampleZEDCam1->RequestDepthCopy(cvGPUDepthFrame1, false);
-            fuPointCloudCopyStatus = pExampleZEDCam1->RequestPointCloudCopy(cvGPUPointCloud1);
+            // Load the newest GPU snapshots ONCE into locals.
+            pubsub::SharedSnapshot<cv::cuda::GpuMat> pFrame      = rdFrameGPU.Get();
+            pubsub::SharedSnapshot<cv::cuda::GpuMat> pDepth      = rdDepthImageGPU.Get();
+            pubsub::SharedSnapshot<cv::cuda::GpuMat> pPointCloud = rdPointCloudGPU.Get();
+            if (pFrame != nullptr && pDepth != nullptr && pPointCloud != nullptr)
+            {
+                // Download memory from GPU mats onto our own mats.
+                pFrame->tData.download(cvNormalFrame1);
+                pDepth->tData.download(cvDepthFrame1);
+                pPointCloud->tData.download(cvPointCloud1);
+                bHaveNewImagery = true;
+            }
         }
         else
         {
-            // Grab frames from camera.
-            fuFrameCopyStatus      = pExampleZEDCam1->RequestFrameCopy(cvNormalFrame1);
-            fuDepthCopyStatus      = pExampleZEDCam1->RequestDepthCopy(cvDepthFrame1, false);
-            fuPointCloudCopyStatus = pExampleZEDCam1->RequestPointCloudCopy(cvPointCloud1);
-        }
-        // Grab other info from camera.
-        std::future<bool> fuPoseCopyStatus = pExampleZEDCam1->RequestPositionalPoseCopy(stPose);
-
-        // Wait for the frames to be copied.
-        if (fuFrameCopyStatus.get() && fuDepthCopyStatus.get() && fuPointCloudCopyStatus.get())
-        {
-            // Check if the camera is setup to use CPU or GPU mats.
-            if (pExampleZEDCam1->GetUsingGPUMem())
+            // Load the newest CPU snapshots ONCE into locals.
+            pubsub::SharedSnapshot<cv::Mat> pFrame      = rdFrameCPU.Get();
+            pubsub::SharedSnapshot<cv::Mat> pDepth      = rdDepthImageCPU.Get();
+            pubsub::SharedSnapshot<cv::Mat> pPointCloud = rdPointCloudCPU.Get();
+            if (pFrame != nullptr && pDepth != nullptr && pPointCloud != nullptr)
             {
-                // Download memory from GPU mats if necessary.
-                cvGPUNormalFrame1.download(cvNormalFrame1);
-                cvGPUDepthFrame1.download(cvDepthFrame1);
-                cvGPUPointCloud1.download(cvPointCloud1);
+                // Snapshots are immutable and shared, and the code below writes into these mats,
+                // so take our own deep copies rather than aliasing the published buffers.
+                pFrame->tData.copyTo(cvNormalFrame1);
+                pDepth->tData.copyTo(cvDepthFrame1);
+                pPointCloud->tData.copyTo(cvPointCloud1);
+                bHaveNewImagery = true;
             }
+        }
 
+        // Only do the work once every imagery channel has published.
+        if (bHaveNewImagery)
+        {
             // Put FPS on normal frame.
             cv::putText(cvNormalFrame1,
                         std::to_string(pExampleZEDCam1->GetIPS().GetExactIPS()),
@@ -179,8 +228,13 @@ void RunExample()
             imgops::SplitPointCloudColors(cvPointCloud1, cvPointCloudColor1);
 
             // Wait for the other info to be copied.
-            if (fuPoseCopyStatus.get())
+            // Load the newest pose snapshot ONCE into a local. Null until positional tracking has
+            // published one.
+            pubsub::SharedSnapshot<ZEDCamera::Pose> pPose = rdPose.Get();
+            if (pPose != nullptr)
             {
+                // Work from the immutable snapshot's data.
+                const ZEDCamera::Pose& stPose = pPose->tData;
                 LOG_INFO(logging::g_qConsoleLogger,
                          "Positional Tracking: X: {} | Y: {} | Z: {}",
                          stPose.stTranslation.dX,
@@ -285,6 +339,16 @@ void RunExample()
     /////////////////////////////////////////
     // Cleanup.
     /////////////////////////////////////////
+    // Withdraw our demand so the camera stops retrieving data nobody is reading. This also happens
+    // automatically when these handles go out of scope.
+    rdFrameCPU.Release();
+    rdFrameGPU.Release();
+    rdDepthImageCPU.Release();
+    rdDepthImageGPU.Release();
+    rdPointCloudCPU.Release();
+    rdPointCloudGPU.Release();
+    rdPose.Release();
+
     // Stop RoveComm quill logging or quill will segfault if trying to output logs to RoveComm.
     network::g_bRoveCommUDPStatus = false;
     network::g_bRoveCommTCPStatus = false;

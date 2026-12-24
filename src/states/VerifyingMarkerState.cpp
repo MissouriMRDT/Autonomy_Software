@@ -187,21 +187,10 @@ namespace statemachine
                 // Send multimedia command to update state display.
                 globals::g_pMultimediaBoard->SendLightingState(MultimediaBoard::MultimediaBoardLightingState::eReachedGoal);
 
-                // Loop through the detectors vector and find which ones UUID matches the winning tag's UUID.
-                // If a match is found, request the snapshot from that detector and save it to disk with a unique filename.
-                cv::Mat cvSnapshot;
-                for (const std::shared_ptr<TagDetector>& pTagDetector : m_vTagDetectors)
-                {
-                    if (pTagDetector->GetThreadUUID() == m_stBestArucoTag.szDetectorUUID || pTagDetector->GetThreadUUID() == m_stBestTorchTag.szDetectorUUID)
-                    {
-                        std::future<bool> fuFrame = pTagDetector->RequestLastGoodOverlayFrame(cvSnapshot);
-                        if (!fuFrame.get())
-                        {
-                            LOG_WARNING(logging::g_qSharedLogger, "VerifyingMarkerState: Failed to request detection overlay frame.");
-                        }
-                        break;
-                    }
-                }
+                // Get the last good overlay from the detector that found the winning detection and save it to disk with
+                // a unique filename. The TagDetectionHandler holds the Reader that keeps those overlays published.
+                cv::Mat cvSnapshot = globals::g_pTagDetectionHandler->GetLastGoodOverlayFrameForDetector(
+                    m_stBestArucoTag.szDetectorUUID.empty() ? m_stBestTorchTag.szDetectorUUID : m_stBestArucoTag.szDetectorUUID);
 
                 // Make sure the snapshot is not empty before trying to save it.
                 if (!cvSnapshot.empty())

@@ -101,6 +101,29 @@ namespace tagdetectutils
             bool operator!=(const ArucoTag& stOther) const { return !(*this == stOther); }
 
             /******************************************************************************
+             * @brief Explicitly default the default constructor.
+             *
+             *      Declaring the copy constructor below suppresses the implicit default constructor.
+             *
+             * @author clayjay3 (claytonraycowen@gmail.com)
+             * @date 2026-07-28
+             ******************************************************************************/
+            ArucoTag() = default;
+
+            /******************************************************************************
+             * @brief Explicitly default the copy constructor.
+             *
+             *      Relying on the implicit one is deprecated (-Wdeprecated-copy) because this struct
+             *      provides its own assignment operator. Like that operator, this shares pBoundingBox.
+             *
+             * @param stOther - The other struct to copy from.
+             *
+             * @author clayjay3 (claytonraycowen@gmail.com)
+             * @date 2026-07-28
+             ******************************************************************************/
+            ArucoTag(const ArucoTag& stOther) = default;
+
+            /******************************************************************************
              * @brief Overload the assignment operator for the ArucoTag struct to perform a deep copy.
              *
              * @param stOther - The other ArucoTag struct to copy from.

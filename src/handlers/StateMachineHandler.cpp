@@ -28,6 +28,17 @@ StateMachineHandler::StateMachineHandler()
     // Subscribe to PMS packets.
     network::g_pRoveCommUDPNode->Subscribe(manifest::PMS::IP_ADDRESS, constants::ROVECOMM_OUTGOING_UDP_PORT);
 
+    // Teach the command queue how to tell whether this handler's thread can still drain it,
+    // so an event posted while the state machine is not running is dropped rather than queued
+    // forever.
+    m_cmdQueue.SetDrainerLivenessCheck(
+        [this]()
+        {
+            // Only a starting or running thread will reach DrainAll() again.
+            const AutonomyThreadState eThreadState = this->GetThreadState();
+            return eThreadState == AutonomyThreadState::eStarting || eThreadState == AutonomyThreadState::eRunning;
+        });
+
     // Set RoveComm Node callbacks.
     m_vRoveCommCallbacks.push_back(
         network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::STARTAUTONOMY>([this](const auto& stPacket) { AutonomyStartCallback(stPacket); }));
@@ -39,7 +50,10 @@ StateMachineHandler::StateMachineHandler()
         network::g_pRoveCommUDPNode->On<manifest::PMS::Telemetry::VOLTAGE>([this](const auto& stPacket) { PMSCellVoltageCallback(stPacket); }));
 
     // Initialize member variables.
-    m_pMainCam           = globals::g_pCameraHandler->GetZED(CameraHandler::ZEDCamName::eHeadMainCam);
+    m_pMainCam = globals::g_pCameraHandler->GetZED(CameraHandler::ZEDCamName::eHeadMainCam);
+    // Register demand for the main camera's sensor data so the camera keeps retrieving and
+    // publishing it for the heading-realignment logic below.
+    m_rdMainCamSensors   = m_pMainCam->GetSensorsReader();
     m_pRearCam           = globals::g_pCameraHandler->GetZED(CameraHandler::ZEDCamName::eRearCam);
     m_dZEDHeadingOffset  = 0.0;
     m_dLastRawZEDHeading = 0.0;
@@ -48,6 +62,8 @@ StateMachineHandler::StateMachineHandler()
 
     // State machine doesn't need to run at an unlimited speed. Cap main thread to a certain amount of iterations per second.
     this->SetMainThreadIPSLimit(constants::STATEMACHINE_MAX_IPS);
+    // Name the OS thread so debuggers and system tools (gdb, htop) can identify it.
+    this->SetMainThreadName("StateMachine");
 }
 
 /******************************************************************************
@@ -123,17 +139,22 @@ std::shared_ptr<statemachine::State> StateMachineHandler::CreateState(statemachi
  ******************************************************************************/
 void StateMachineHandler::ChangeState(statemachine::States eNextState, const bool bSaveCurrentState)
 {
-    // Acquire write lock for changing states.
-    std::unique_lock<std::shared_mutex> lkStateProcessLock(m_muStateMutex);
+    // PRECONDITION: runs on the state machine thread only, either from StartStateMachine()
+    // before that thread exists or from HandleEventOnOwningThread(). Nothing else may touch
+    // m_pCurrentState, which is why it needs no lock here.
 
     // Check if we are already in this state.
     if (m_pCurrentState->GetState() != eNextState)
     {
-        // Set atomic toggle saying we are in the process if switching states.
-        m_bSwitchingStates = true;
-
-        // Save the current state as the previous state
-        m_pPreviousState = m_pCurrentState;
+        // Save the current state as the previous state, and publish it for foreign readers.
+        // ClearSavedStates() also writes m_pPreviousState, and it is reachable from a RoveComm
+        // thread, so this write takes the same lock.
+        {
+            // Lock the saved-states/previous-state group while we reassign it.
+            std::unique_lock lkSavedStatesLock(m_muSavedStatesMutex);
+            m_pPreviousState = m_pCurrentState;
+        }
+        m_aePreviousState.store(m_pCurrentState->GetState(), std::memory_order_release);
 
         // Check if we should save this current state so it can be recalled in the future.
         if (bSaveCurrentState)
@@ -142,14 +163,27 @@ void StateMachineHandler::ChangeState(statemachine::States eNextState, const boo
             SaveCurrentState();
         }
 
-        // Check if the state exists in exitedStates
-        std::unordered_map<statemachine::States, std::shared_ptr<statemachine::State>>::iterator itState = m_umSavedStates.find(eNextState);
-        if (itState != m_umSavedStates.end())
+        // Look for a previously saved instance of the state we are entering. The saved-states
+        // map is the one piece of this that a foreign thread can still reach, via
+        // ClearSavedStates(), so it keeps its own lock.
+        std::shared_ptr<statemachine::State> pRecalledState;
+        {
+            // Lock the saved states map while we search it.
+            std::unique_lock lkSavedStatesLock(m_muSavedStatesMutex);
+            std::unordered_map<statemachine::States, std::shared_ptr<statemachine::State>>::iterator itState = m_umSavedStates.find(eNextState);
+            if (itState != m_umSavedStates.end())
+            {
+                // Take the saved instance and drop it from the map.
+                pRecalledState = itState->second;
+                m_umSavedStates.erase(itState);
+            }
+        }
+
+        // Check whether we recalled a saved state or need a fresh one.
+        if (pRecalledState != nullptr)
         {
             // Load the existing state
-            m_pCurrentState = itState->second;
-            // Remove new current state state from saved states.
-            m_umSavedStates.erase(eNextState);
+            m_pCurrentState = pRecalledState;
 
             // Submit logger message.
             LOG_INFO(logging::g_qSharedLogger, "Recalling State: {}", m_pCurrentState->ToString());
@@ -160,8 +194,8 @@ void StateMachineHandler::ChangeState(statemachine::States eNextState, const boo
             m_pCurrentState = CreateState(eNextState);
         }
 
-        // Set atomic toggle saying we are done switching states.
-        m_bSwitchingStates = false;
+        // Publish the new state for every other thread to read without a lock.
+        m_aeCurrentState.store(m_pCurrentState->GetState(), std::memory_order_release);
     }
 
     // Send current state to all subscribers.
@@ -181,7 +215,9 @@ void StateMachineHandler::SaveCurrentState()
 {
     // Submit logger message.
     LOG_INFO(logging::g_qSharedLogger, "Saving State: {}", m_pCurrentState->ToString());
-    // Add state to map.
+    // Add state to map. ClearSavedStates() can be reached from a RoveComm thread, so the map
+    // needs its own lock even though m_pCurrentState does not.
+    std::unique_lock lkSavedStatesLock(m_muSavedStatesMutex);
     m_umSavedStates[m_pCurrentState->GetState()] = m_pCurrentState;
 }
 
@@ -194,9 +230,10 @@ void StateMachineHandler::SaveCurrentState()
  ******************************************************************************/
 void StateMachineHandler::StartStateMachine()
 {
-    // Initialize the state machine with the initial state
-    m_pCurrentState    = CreateState(statemachine::States::eIdle);
-    m_bSwitchingStates = false;
+    // Initialize the state machine with the initial state. Safe without a lock: the state
+    // machine thread does not exist yet, so this thread is the only one that can touch it.
+    m_pCurrentState = CreateState(statemachine::States::eIdle);
+    m_aeCurrentState.store(m_pCurrentState->GetState(), std::memory_order_release);
 
     // Clear any saved states.
     this->ClearSavedStates();
@@ -219,12 +256,27 @@ void StateMachineHandler::StartStateMachine()
  ******************************************************************************/
 void StateMachineHandler::StopStateMachine()
 {
-    // No matter the current state, abort back to idle.
-    this->HandleEvent(statemachine::Event::eAbort);
+    // No matter the current state, abort back to idle. Wait for the state machine thread to
+    // apply the abort before calling RequestStop(), otherwise it could be dropped and we would
+    // tear down from whatever state we happened to be in.
+    globals::g_pDriveBoard->SendStop();
+    m_cmdQueue
+        .PostAndWait<void>(
+            [this]()
+            {
+                // Stop again, in case the state that was running commanded the drive after the stop above.
+                globals::g_pDriveBoard->SendStop();
+                this->HandleEventOnOwningThread(statemachine::Event::eAbort, false);
+            })
+        .wait();
 
     // Stop main thread.
     this->RequestStop();
     this->Join();
+
+    // The thread is joined, so this thread is now the only one that can reach the queue.
+    // Shut it down so any event posted during teardown is dropped instead of queued forever.
+    m_cmdQueue.Shutdown();
 
     // Send multimedia command to update state display.
     globals::g_pMultimediaBoard->SendLightingState(MultimediaBoard::MultimediaBoardLightingState::eOff);
@@ -246,18 +298,24 @@ void StateMachineHandler::StopStateMachine()
  ******************************************************************************/
 void StateMachineHandler::ThreadedContinuousCode()
 {
-    /*
-        Verify that the state machine has been initialized so that it doesn't
-        try to run before a state has been initialized. Also verify that the
-        state machine is not currently switching states. This prevents the
-        state machine from running while it is in the middle of switching
-        states. And verify that the state machine is not exiting. This prevents
-        the state machine from running after it has been stopped.
-    */
-    if (!m_bSwitchingStates)
+    // Record which thread owns the state, so HandleEvent() can tell a state transitioning
+    // itself (apply inline) from a foreign thread posting an event (queue it). Written every
+    // iteration by the only thread that ever writes it; read by foreign threads.
+    m_stStateMachineThreadId.store(std::this_thread::get_id(), std::memory_order_release);
+
+    // 1. Control channel in. Every event posted by a foreign thread - a RoveComm command, a
+    //    low battery abort, main() shutting us down - is applied here, on this thread. That
+    //    is what makes m_pCurrentState single-owner: no other thread ever reassigns it, so
+    //    running it below needs no lock and cannot race a transition mid-Run().
+    m_cmdQueue.DrainAll();
+
+    // 2. Run the current state. A state can transition itself from inside Run(), which reassigns
+    //    m_pCurrentState, so hold our own reference to keep this one alive until it returns.
+    std::shared_ptr<statemachine::State> pRunningState = m_pCurrentState;
+    if (pRunningState != nullptr)
     {
         // Run the current state
-        m_pCurrentState->Run();
+        pRunningState->Run();
     }
 }
 
@@ -287,21 +345,62 @@ void StateMachineHandler::PooledLinearCode() {}
  ******************************************************************************/
 void StateMachineHandler::HandleEvent(statemachine::Event eEvent, const bool bSaveCurrentState)
 {
-    // Acquire write lock for handling events.
-    std::unique_lock<std::shared_mutex> lkEventProcessLock(m_muEventMutex);
-
-    // Stop the drive.
+    // Stop the drive immediately, on the calling thread. This deliberately does NOT wait for
+    // the state machine to drain: an abort has to cut power now, not one loop iteration from
+    // now, and DriveBoard is safe to call from any thread.
     globals::g_pDriveBoard->SendStop();
 
-    // Check if the current state is not null and the state machine is running.
-    if (m_pCurrentState != nullptr && this->GetThreadState() == AutonomyThreadState::eRunning)
+    // If we ARE the state machine thread - a state calling HandleEvent() on itself - applying
+    // the event inline is both correct and necessary. Posting would defer it to the next
+    // iteration, and a state that transitions itself expects that to take effect immediately.
+    if (this->GetThreadState() == AutonomyThreadState::eRunning && std::this_thread::get_id() == m_stStateMachineThreadId.load(std::memory_order_acquire))
     {
-        // Trigger the event on the current state
-        statemachine::States eNextState = m_pCurrentState->TriggerEvent(eEvent);
-
-        // Transition to the next state
-        ChangeState(eNextState, bSaveCurrentState);
+        // Apply directly; we already own the state.
+        this->HandleEventOnOwningThread(eEvent, bSaveCurrentState);
+        return;
     }
+
+    // Otherwise hand the event to the owning thread. Foreign threads - RoveComm receive
+    // threads, main() - never touch m_pCurrentState themselves. The event is applied at the
+    // top of the next state machine iteration.
+    m_cmdQueue.Post(
+        [this, eEvent, bSaveCurrentState]()
+        {
+            // The state that was running when this was posted may have commanded the drive after the
+            // stop above. It has returned by now, so this stop is the one that sticks.
+            globals::g_pDriveBoard->SendStop();
+            this->HandleEventOnOwningThread(eEvent, bSaveCurrentState);
+        });
+}
+
+/******************************************************************************
+ * @brief Apply one event to the current state and transition if it asks for it.
+ *
+ * @param eEvent - The Event enum to handle.
+ * @param bSaveCurrentState - Whether or not to save the current state so it can be recalled
+ *          next time it is triggered.
+ *
+ * @note PRECONDITION: runs on the state machine thread only, either from a CommandQueue
+ *      drain or from a state transitioning itself. This is the only place m_pCurrentState is
+ *      read for transition purposes, which is what makes the pointer safe to use unlocked.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-09-07
+ ******************************************************************************/
+void StateMachineHandler::HandleEventOnOwningThread(statemachine::Event eEvent, const bool bSaveCurrentState)
+{
+    // Nothing to transition if the machine was never started or is already torn down.
+    if (m_pCurrentState == nullptr)
+    {
+        // No state to hand the event to.
+        return;
+    }
+
+    // Trigger the event on the current state
+    statemachine::States eNextState = m_pCurrentState->TriggerEvent(eEvent);
+
+    // Transition to the next state
+    this->ChangeState(eNextState, bSaveCurrentState);
 }
 
 /******************************************************************************
@@ -314,11 +413,13 @@ void StateMachineHandler::HandleEvent(statemachine::Event eEvent, const bool bSa
 void StateMachineHandler::ClearSavedStates()
 {
     // Acquire write lock for clearing saved states.
-    std::unique_lock<std::shared_mutex> lkStateProcessLock(m_muStateMutex);
+    std::unique_lock lkSavedStatesLock(m_muSavedStatesMutex);
     // Clear all saved states.
     m_umSavedStates.clear();
-    // Reset previous state to nullptr;
+    // Reset previous state to Idle. Under the saved-states lock, which is also what the state
+    // machine thread holds when it writes into the map during a transition.
     m_pPreviousState = std::make_shared<statemachine::IdleState>();
+    m_aePreviousState.store(statemachine::States::eIdle, std::memory_order_release);
 }
 
 /******************************************************************************
@@ -332,7 +433,7 @@ void StateMachineHandler::ClearSavedStates()
 void StateMachineHandler::ClearSavedState(statemachine::States eState)
 {
     // Acquire write lock for clearing saved states.
-    std::unique_lock<std::shared_mutex> lkStateProcessLock(m_muStateMutex);
+    std::unique_lock lkSavedStatesLock(m_muSavedStatesMutex);
     // Remove all states that match the given state.
     m_umSavedStates.erase(eState);
 }
@@ -347,7 +448,9 @@ void StateMachineHandler::ClearSavedState(statemachine::States eState)
  ******************************************************************************/
 statemachine::States StateMachineHandler::GetCurrentState() const
 {
-    return m_pCurrentState->GetState();
+    // Read the published enum, not m_pCurrentState. Any thread can call this, and only the
+    // state machine thread may touch the pointer.
+    return m_aeCurrentState.load(std::memory_order_acquire);
 }
 
 /******************************************************************************
@@ -360,8 +463,8 @@ statemachine::States StateMachineHandler::GetCurrentState() const
  ******************************************************************************/
 statemachine::States StateMachineHandler::GetPreviousState() const
 {
-    // Check if the previous state exists and return it if it does otherwise return Idle
-    return m_pPreviousState ? m_pPreviousState->GetState() : statemachine::States::eIdle;
+    // Read the published enum, not m_pPreviousState, so no lock is needed.
+    return m_aePreviousState.load(std::memory_order_acquire);
 }
 
 /******************************************************************************
@@ -390,17 +493,16 @@ geoops::RoverPose StateMachineHandler::SmartRetrieveRoverPose(bool bIMUHeading)
         double dVelocity   = this->SmartRetrieveVelocity();
         double dAngularVel = this->SmartRetrieveAngularVelocity();
 
-        // Request the current heading from the ZED camera.
-        sl::SensorsData slCurrentCameraSensorData;
-        std::future<bool> fuResultStatus = m_pMainCam->RequestSensorsCopy(slCurrentCameraSensorData);
-        // Wait for future to be fulfilled.
-        if (fuResultStatus.get())
+        // Load the newest published sensor data from the ZED camera once into a local.
+        // Non-blocking, and null until the camera has published its first sensor snapshot.
+        pubsub::SharedSnapshot<sl::SensorsData> pSensorSnapshot = m_rdMainCamSensors.Get();
+        if (pSensorSnapshot != nullptr)
         {
             // Get Degrees heading from ZED IMU data.
-            double dCurrentZEDHeading = slCurrentCameraSensorData.imu.pose.getEulerAngles(false).y;
+            double dCurrentZEDHeading = pSensorSnapshot->tData.imu.pose.getEulerAngles(false).y;
             // Realign offset.
             // If driving forward fast enough (> Xm/s) and NOT turning. (angular vel near 0)
-            if ((m_pCurrentState != nullptr && m_pCurrentState->GetState() == statemachine::States::eIdle) ||
+            if ((this->GetCurrentState() == statemachine::States::eIdle) ||
                 (std::abs(dVelocity) > constants::ZED_REALIGN_VEL_THRESH && std::abs(dAngularVel) < constants::ZED_REALIGN_ROT_THRESH))
             {
                 this->RealignZEDHeading(dCurrentGPSHeading, dCurrentZEDHeading);
