@@ -21,11 +21,9 @@
 
 namespace statemachine::v2
 {
-    PerceptionServiceAdapter::PerceptionServiceAdapter(TagDetectionHandler* pTagHandler, CameraHandler* pCameraHandler)
-        : m_pTagHandler(pTagHandler),
-          m_pCameraHandler(pCameraHandler)
-    {
-    }
+    PerceptionServiceAdapter::PerceptionServiceAdapter(TagDetectionHandler* pTagHandler, CameraHandler* pCameraHandler) :
+        m_pTagHandler(pTagHandler), m_pCameraHandler(pCameraHandler)
+    {}
 
     PerceptionServiceAdapter::~PerceptionServiceAdapter()
     {
@@ -70,12 +68,12 @@ namespace statemachine::v2
             }
             if (stTag.dStraightLineDistance < dBestDist)
             {
-                dBestDist                 = stTag.dStraightLineDistance;
-                stBest.bDetected          = true;
-                stBest.bFromRearCam       = bFromRearCam;
-                stBest.nTagId             = stTag.nID;
-                stBest.dCameraDistanceM   = stTag.dStraightLineDistance;
-                stBest.dYawOffsetDeg      = stTag.dYawAngle;
+                dBestDist               = stTag.dStraightLineDistance;
+                stBest.bDetected        = true;
+                stBest.bFromRearCam     = bFromRearCam;
+                stBest.nTagId           = stTag.nID;
+                stBest.dCameraDistanceM = stTag.dStraightLineDistance;
+                stBest.dYawOffsetDeg    = stTag.dYawAngle;
                 // OpenCV ArUco detections do not populate dConfidence (Torch-only field).
                 stBest.dConfidence        = (stTag.eDetectionMethod == tagdetectutils::TagDetectionMethod::eOpenCV) ? 1.0 : stTag.dConfidence;
                 stBest.ullFrameSeq        = ullFrameSeq;
@@ -131,8 +129,7 @@ namespace statemachine::v2
 
         const auto stFront =
             FindBestInSlot(m_pTagHandler->GetTagDetector(TagDetectionHandler::TagDetectors::eHeadMainCam), m_stFrontSlot, m_ullSharedFrameSeq, nTagId, false);
-        const auto stRear =
-            FindBestInSlot(m_pTagHandler->GetTagDetector(TagDetectionHandler::TagDetectors::eRearCam), m_stRearSlot, m_ullSharedFrameSeq, nTagId, true);
+        const auto stRear = FindBestInSlot(m_pTagHandler->GetTagDetector(TagDetectionHandler::TagDetectors::eRearCam), m_stRearSlot, m_ullSharedFrameSeq, nTagId, true);
 
         if (stFront.bDetected && stRear.bDetected)
         {
@@ -193,39 +190,44 @@ namespace statemachine::v2
         }
     }
 
-    AstronautCommsAdapter::AstronautCommsAdapter(rovecomm::RoveCommUDP* pUdpNode)
-        : m_pCallbackGuard(std::make_shared<CallbackGuard>())
+    AstronautCommsAdapter::AstronautCommsAdapter(rovecomm::RoveCommUDP* pUdpNode) : m_pCallbackGuard(std::make_shared<CallbackGuard>()), m_pUdpNode(pUdpNode)
     {
         m_pCallbackGuard->pOwner = this;
-        if (pUdpNode != nullptr)
+        if (m_pUdpNode != nullptr)
         {
             const auto pGuard = m_pCallbackGuard;
-            pUdpNode->AddUDPCallback<uint8_t>(
-                [pGuard](const rovecomm::RoveCommPacket<uint8_t>& stPkt, const sockaddr_in&)
-                {
-                    std::lock_guard<std::mutex> lk(pGuard->mu);
-                    if (pGuard->pOwner != nullptr && !stPkt.vData.empty())
-                    {
-                        pGuard->pOwner->EnqueueCommand(stPkt.vData[0]);
-                    }
-                },
-                sm_packets::CMD_ASTRONAUT_COMMAND);
-            pUdpNode->AddUDPCallback<double>(
-                [pGuard](const rovecomm::RoveCommPacket<double>& stPkt, const sockaddr_in&)
-                {
-                    std::lock_guard<std::mutex> lk(pGuard->mu);
-                    if (pGuard->pOwner != nullptr && stPkt.vData.size() >= 2 && std::isfinite(stPkt.vData[0]) && std::isfinite(stPkt.vData[1]))
-                    {
-                        const double dAlt = (stPkt.vData.size() >= 3 && std::isfinite(stPkt.vData[2])) ? stPkt.vData[2] : 0.0;
-                        pGuard->pOwner->UpdateAstronautGPS(geoops::GPSCoordinate(stPkt.vData[0], stPkt.vData[1], dAlt));
-                    }
-                },
-                sm_packets::TELEM_ASTRONAUT_GPS);
+            m_vRoveCommCallbacks.push_back(m_pUdpNode->On<uint8_t>(sm_packets::CMD_ASTRONAUT_COMMAND,
+                                                                   [pGuard](const rovecomm::RoveCommPacket<uint8_t>& stPkt)
+                                                                   {
+                                                                       std::lock_guard<std::mutex> lk(pGuard->mu);
+                                                                       if (pGuard->pOwner != nullptr && !stPkt.vData.empty())
+                                                                       {
+                                                                           pGuard->pOwner->EnqueueCommand(stPkt.vData[0]);
+                                                                       }
+                                                                   }));
+            m_vRoveCommCallbacks.push_back(
+                m_pUdpNode->On<double>(sm_packets::TELEM_ASTRONAUT_GPS,
+                                       [pGuard](const rovecomm::RoveCommPacket<double>& stPkt)
+                                       {
+                                           std::lock_guard<std::mutex> lk(pGuard->mu);
+                                           if (pGuard->pOwner != nullptr && stPkt.vData.size() >= 2 && std::isfinite(stPkt.vData[0]) && std::isfinite(stPkt.vData[1]))
+                                           {
+                                               const double dAlt = (stPkt.vData.size() >= 3 && std::isfinite(stPkt.vData[2])) ? stPkt.vData[2] : 0.0;
+                                               pGuard->pOwner->UpdateAstronautGPS(geoops::GPSCoordinate(stPkt.vData[0], stPkt.vData[1], dAlt));
+                                           }
+                                       }));
         }
     }
 
     AstronautCommsAdapter::~AstronautCommsAdapter()
     {
+        if (m_pUdpNode != nullptr)
+        {
+            for (const rovecomm::CallbackHandle& stHandle : m_vRoveCommCallbacks)
+            {
+                m_pUdpNode->Clear(stHandle);
+            }
+        }
         std::lock_guard<std::mutex> lk(m_pCallbackGuard->mu);
         m_pCallbackGuard->pOwner = nullptr;
     }
@@ -270,11 +272,9 @@ namespace statemachine::v2
         m_optAstronautGps.reset();
     }
 
-    LightingAndTelemetryAdapter::LightingAndTelemetryAdapter(MultimediaBoard* pMultimediaBoard, rovecomm::RoveCommUDP* pUdpNode)
-        : m_pMultimediaBoard(pMultimediaBoard),
-          m_pUdpNode(pUdpNode)
-    {
-    }
+    LightingAndTelemetryAdapter::LightingAndTelemetryAdapter(MultimediaBoard* pMultimediaBoard, rovecomm::RoveCommUDP* pUdpNode) :
+        m_pMultimediaBoard(pMultimediaBoard), m_pUdpNode(pUdpNode)
+    {}
 
     void LightingAndTelemetryAdapter::SetLighting(MultimediaBoard::MultimediaBoardLightingState eState)
     {
@@ -290,17 +290,7 @@ namespace statemachine::v2
         {
             return;
         }
-        const auto itEntry = manifest::Autonomy::TELEMETRY.find("CURRENTSTATE");
-        if (itEntry == manifest::Autonomy::TELEMETRY.end())
-        {
-            return;
-        }
-        rovecomm::RoveCommPacket<uint8_t> stPacket;
-        stPacket.unDataId    = itEntry->second.DATA_ID;
-        stPacket.unDataCount = itEntry->second.DATA_COUNT;
-        stPacket.eDataType   = itEntry->second.DATA_TYPE;
-        stPacket.vData.emplace_back(static_cast<uint8_t>(eState));
-        m_pUdpNode->SendUDPPacket(stPacket, "0.0.0.0", constants::ROVECOMM_OUTGOING_UDP_PORT);
+        m_pUdpNode->Write<manifest::Autonomy::Telemetry::CURRENTSTATE>({static_cast<uint8_t>(eState)});
     }
 
     void LightingAndTelemetryAdapter::SendPairPacket(uint16_t unDataId, uint8_t unSubState, uint8_t unStatusFlag)
@@ -309,13 +299,8 @@ namespace statemachine::v2
         {
             return;
         }
-        rovecomm::RoveCommPacket<uint8_t> stPacket;
-        stPacket.unDataId    = unDataId;
-        stPacket.unDataCount = 2;
-        stPacket.eDataType   = manifest::DataTypes::UINT8_T;
-        stPacket.vData.emplace_back(unSubState);
-        stPacket.vData.emplace_back(unStatusFlag);
-        m_pUdpNode->SendUDPPacket(stPacket, "0.0.0.0", constants::ROVECOMM_OUTGOING_UDP_PORT);
+        const rovecomm::RoveCommPacket<uint8_t> stPacket{.unDataId = unDataId, .vData = {unSubState, unStatusFlag}};
+        m_pUdpNode->Write(stPacket);
     }
 
     void LightingAndTelemetryAdapter::PublishAstronautSubState(uint8_t unSubState, uint8_t unStatusFlag)

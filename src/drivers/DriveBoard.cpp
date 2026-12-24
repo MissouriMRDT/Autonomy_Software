@@ -391,6 +391,12 @@ float DriveBoard::GetMaxDriveEffort() const
  ******************************************************************************/
 void DriveBoard::SetMaxSpeedCallback(const rovecomm::RoveCommPacket<float>& stPacket)
 {
+    if (stPacket.vData.empty() || !std::isfinite(stPacket.vData[0]))
+    {
+        LOG_WARNING(logging::g_qSharedLogger, "Ignoring empty or non-finite SETMAXSPEED packet.");
+        return;
+    }
+
     // Clamp the incoming multiplier to [0.0, 1.0].
     float fClampedMultiplier = std::clamp(std::fabs(stPacket.vData[0]), 0.0f, 1.0f);
     // Update member variable.

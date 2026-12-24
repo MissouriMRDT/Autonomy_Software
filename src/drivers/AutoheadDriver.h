@@ -20,6 +20,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 /// \endcond
 
@@ -29,14 +30,14 @@ namespace statemachine::v2
     // formal RoveComm_Base manifest update ships in a separate PR).
     namespace autohead_packets
     {
-        constexpr uint16_t CMD_WINCH_EFFORT      = 3020;    // FLOAT_T[1]
-        constexpr uint16_t CMD_GRIPPER_CLOSED    = 3021;    // UINT8_T[1]
-        constexpr uint16_t CMD_LIGHT_STATE       = 3023;    // UINT8_T[1]
-        constexpr uint16_t CMD_STOW_OVERRIDE     = 3025;    // UINT8_T[1]
-        constexpr uint16_t TELEM_WINCH_POSITION  = 3120;    // FLOAT_T[1]
-        constexpr uint16_t TELEM_HOME_SWITCH     = 3122;    // UINT8_T[1]
-        constexpr uint16_t TELEM_CONTACT_SWITCH  = 3123;    // UINT8_T[1]
-        constexpr uint16_t ERR_AUTOHEAD_FAULT    = 3201;    // UINT8_T[1]
+        constexpr uint16_t CMD_WINCH_EFFORT     = 3020;    // FLOAT_T[1]
+        constexpr uint16_t CMD_GRIPPER_CLOSED   = 3021;    // UINT8_T[1]
+        constexpr uint16_t CMD_LIGHT_STATE      = 3023;    // UINT8_T[1]
+        constexpr uint16_t CMD_STOW_OVERRIDE    = 3025;    // UINT8_T[1]
+        constexpr uint16_t TELEM_WINCH_POSITION = 3120;    // FLOAT_T[1]
+        constexpr uint16_t TELEM_HOME_SWITCH    = 3122;    // UINT8_T[1]
+        constexpr uint16_t TELEM_CONTACT_SWITCH = 3123;    // UINT8_T[1]
+        constexpr uint16_t ERR_AUTOHEAD_FAULT   = 3201;    // UINT8_T[1]
     }    // namespace autohead_packets
 
     class AutoheadDriver final : public IAutoheadService
@@ -64,7 +65,9 @@ namespace statemachine::v2
 
             // Deterministic supervision step (exposed for unit tests without sleeping threads).
             void SuperviseStowStep();
+
             bool IsStowInProgress() const { return m_bStowing.load(); }
+
             bool HasStowFault() const { return m_bStowFault.load(); }
 
         private:
@@ -75,15 +78,20 @@ namespace statemachine::v2
             };
 
             template<typename T>
-            void SendCorePacket(uint16_t unDataId, manifest::DataTypes eType, T tValue);
+            void SendCorePacketLocked(uint16_t unDataId, T tValue);
+            template<typename T>
+            void SendCorePacket(uint16_t unDataId, T tValue);
             bool IsTimestampFreshLocked(double dTimestampS) const;
             void SupervisorLoop();
-            std::string TargetIp() const;
+            manifest::AddressEntry TargetAddress() const;
 
             IClock& m_rClock;
             rovecomm::RoveCommUDP* m_pUdpNode;
             std::shared_ptr<CallbackGuard> m_pCallbackGuard;
+            std::vector<rovecomm::CallbackHandle> m_vRoveCommCallbacks;
 
+            // Lock order: m_muSend -> m_muState (never acquire m_muSend while holding m_muState).
+            std::mutex m_muSend;
             mutable std::mutex m_muState;
             AutoheadTelemetry m_stTelemetry{};
             double m_dLastPosTimeS     = -1.0;

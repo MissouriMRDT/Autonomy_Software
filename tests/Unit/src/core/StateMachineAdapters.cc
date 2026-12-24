@@ -10,6 +10,7 @@
 
 /// \cond
 #include <gtest/gtest.h>
+#include <limits>
 
 /// \endcond
 
@@ -19,6 +20,7 @@ class StateMachineAdaptersTest : public TestingBase<StateMachineAdaptersTest>
 {
     protected:
         void TestSetup() override {}
+
         void TestTeardown() override {}
 };
 

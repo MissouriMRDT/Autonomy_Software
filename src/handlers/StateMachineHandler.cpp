@@ -19,92 +19,137 @@
 #define AUTONOMY_ENABLE_STATE_INJECTION 0
 #endif
 
-StateMachineHandler::StateMachineHandler()
-    : m_pCallbackGuard(std::make_shared<CallbackGuard>()),
-      AutonomyStartCallback([pGuard = m_pCallbackGuard](const rovecomm::RoveCommPacket<uint8_t>&, const sockaddr_in&)
-                            {
-                                LOG_INFO(logging::g_qSharedLogger, "Incoming Packet: Start Autonomy!");
-                                std::lock_guard<std::mutex> lk(pGuard->mu);
-                                if (pGuard->pOwner != nullptr && pGuard->pOwner->m_bEngineReady.load(std::memory_order_acquire))
-                                {
-                                    pGuard->pOwner->m_pEngine->EnqueueExternalEvent(statemachine::v2::Event::eStart);
-                                }
-                            }),
-      AutonomyStopCallback([pGuard = m_pCallbackGuard](const rovecomm::RoveCommPacket<uint8_t>&, const sockaddr_in&)
-                           {
-                               LOG_INFO(logging::g_qSharedLogger, "Incoming Packet: Abort Autonomy!");
-                               std::lock_guard<std::mutex> lk(pGuard->mu);
-                               if (pGuard->pOwner != nullptr && pGuard->pOwner->m_bEngineReady.load(std::memory_order_acquire))
-                               {
-                                   pGuard->pOwner->m_pEngine->TriggerAbortImmediate();
-                               }
-                           }),
-      AutonomyRestartCallback([pGuard = m_pCallbackGuard](const rovecomm::RoveCommPacket<uint8_t>&, const sockaddr_in&)
-                              {
-                                  LOG_INFO(logging::g_qSharedLogger, "Incoming Packet: Restart Autonomy!");
-                                  std::lock_guard<std::mutex> lk(pGuard->mu);
-                                  if (pGuard->pOwner != nullptr && pGuard->pOwner->m_bEngineReady.load(std::memory_order_acquire))
-                                  {
-                                      pGuard->pOwner->m_pEngine->EnqueueExternalEvent(statemachine::v2::Event::eRestart);
-                                  }
-                              }),
-      ClearWaypointsCallback([pGuard = m_pCallbackGuard](const rovecomm::RoveCommPacket<uint8_t>&, const sockaddr_in&)
-                             {
-                                 std::lock_guard<std::mutex> lk(pGuard->mu);
-                                 if (pGuard->pOwner != nullptr && pGuard->pOwner->m_bEngineReady.load(std::memory_order_acquire))
-                                 {
-                                     pGuard->pOwner->m_pEngine->RequestClearWaypoints();
-                                 }
-                             }),
-      InjectStateCallback([pGuard = m_pCallbackGuard](const rovecomm::RoveCommPacket<uint8_t>& stPacket, const sockaddr_in&)
-                          {
-                              if (stPacket.vData.empty())
-                              {
-                                  return;
-                              }
-                              std::lock_guard<std::mutex> lk(pGuard->mu);
-                              if (pGuard->pOwner != nullptr && pGuard->pOwner->m_bEngineReady.load(std::memory_order_acquire))
-                              {
-                                  std::lock_guard<std::mutex> lkQ(pGuard->pOwner->m_muInjectQueue);
-                                  if (pGuard->pOwner->m_qInjectRequests.size() >= 16)
-                                  {
-                                      pGuard->pOwner->m_qInjectRequests.pop_front();
-                                  }
-                                  pGuard->pOwner->m_qInjectRequests.push_back({false, stPacket.vData[0]});
-                              }
-                          }),
-      InjectAstronautSubStateCallback([pGuard = m_pCallbackGuard](const rovecomm::RoveCommPacket<uint8_t>& stPacket, const sockaddr_in&)
-                                      {
-                                          if (stPacket.vData.empty())
-                                          {
-                                              return;
-                                          }
-                                          std::lock_guard<std::mutex> lk(pGuard->mu);
-                                          if (pGuard->pOwner != nullptr && pGuard->pOwner->m_bEngineReady.load(std::memory_order_acquire))
-                                          {
-                                              std::lock_guard<std::mutex> lkQ(pGuard->pOwner->m_muInjectQueue);
-                                              if (pGuard->pOwner->m_qInjectRequests.size() >= 16)
-                                              {
-                                                  pGuard->pOwner->m_qInjectRequests.pop_front();
-                                              }
-                                              pGuard->pOwner->m_qInjectRequests.push_back({true, stPacket.vData[0]});
-                                          }
-                                      }),
-      PMSCellFaultCallback([pGuard = m_pCallbackGuard](const rovecomm::RoveCommPacket<uint8_t>& stPacket, const sockaddr_in&)
-                           {
-                               const bool bFault = !stPacket.vData.empty() && stPacket.vData[0] != 0;
-                               if (constants::BATTERY_CHECKS_ENABLED && bFault)
-                               {
-                                   LOG_CRITICAL(logging::g_qSharedLogger,
-                                                "Incoming PMS cell fault ({}). Triggering immediate abort!",
-                                                stPacket.vData[0]);
-                                   std::lock_guard<std::mutex> lk(pGuard->mu);
-                                   if (pGuard->pOwner != nullptr && pGuard->pOwner->m_bEngineReady.load(std::memory_order_acquire))
-                                   {
-                                       pGuard->pOwner->m_pEngine->TriggerAbortImmediate();
-                                   }
-                               }
-                           })
+StateMachineHandler::StateMachineHandler() :
+    m_pCallbackGuard(std::make_shared<CallbackGuard>()), AutonomyStartCallback(
+                                                             [pGuard = m_pCallbackGuard](const rovecomm::RoveCommPacket<uint8_t>&)
+                                                             {
+                                                                 LOG_INFO(logging::g_qSharedLogger, "Incoming Packet: Start Autonomy!");
+                                                                 std::lock_guard<std::mutex> lk(pGuard->mu);
+                                                                 if (pGuard->pOwner != nullptr && pGuard->pOwner->m_bEngineReady.load(std::memory_order_acquire))
+                                                                 {
+                                                                     pGuard->pOwner->m_pEngine->EnqueueExternalEvent(statemachine::v2::Event::eStart);
+                                                                 }
+                                                             }),
+    AutonomyStopCallback(
+        [pGuard = m_pCallbackGuard](const rovecomm::RoveCommPacket<uint8_t>&)
+        {
+            LOG_INFO(logging::g_qSharedLogger, "Incoming Packet: Abort Autonomy!");
+            std::lock_guard<std::mutex> lk(pGuard->mu);
+            if (pGuard->pOwner != nullptr && pGuard->pOwner->m_bEngineReady.load(std::memory_order_acquire))
+            {
+                pGuard->pOwner->m_pEngine->TriggerAbortImmediate();
+            }
+        }),
+    AutonomyRestartCallback(
+        [pGuard = m_pCallbackGuard](const rovecomm::RoveCommPacket<uint8_t>&)
+        {
+            LOG_INFO(logging::g_qSharedLogger, "Incoming Packet: Restart Autonomy!");
+            std::lock_guard<std::mutex> lk(pGuard->mu);
+            if (pGuard->pOwner != nullptr && pGuard->pOwner->m_bEngineReady.load(std::memory_order_acquire))
+            {
+                pGuard->pOwner->m_pEngine->EnqueueExternalEvent(statemachine::v2::Event::eRestart);
+            }
+        }),
+    ClearWaypointsCallback(
+        [pGuard = m_pCallbackGuard](const rovecomm::RoveCommPacket<uint8_t>&)
+        {
+            std::lock_guard<std::mutex> lk(pGuard->mu);
+            if (pGuard->pOwner != nullptr && pGuard->pOwner->m_bEngineReady.load(std::memory_order_acquire))
+            {
+                pGuard->pOwner->m_pEngine->RequestClearWaypoints();
+            }
+        }),
+    InjectStateCallback(
+        [pGuard = m_pCallbackGuard](const rovecomm::RoveCommPacket<uint8_t>& stPacket)
+        {
+            if (stPacket.vData.empty())
+            {
+                return;
+            }
+            std::lock_guard<std::mutex> lk(pGuard->mu);
+            if (pGuard->pOwner != nullptr && pGuard->pOwner->m_bEngineReady.load(std::memory_order_acquire))
+            {
+                std::lock_guard<std::mutex> lkQ(pGuard->pOwner->m_muInjectQueue);
+                if (pGuard->pOwner->m_qInjectRequests.size() >= 16)
+                {
+                    pGuard->pOwner->m_qInjectRequests.pop_front();
+                }
+                pGuard->pOwner->m_qInjectRequests.push_back({false, stPacket.vData[0]});
+            }
+        }),
+    InjectAstronautSubStateCallback(
+        [pGuard = m_pCallbackGuard](const rovecomm::RoveCommPacket<uint8_t>& stPacket)
+        {
+            if (stPacket.vData.empty())
+            {
+                return;
+            }
+            std::lock_guard<std::mutex> lk(pGuard->mu);
+            if (pGuard->pOwner != nullptr && pGuard->pOwner->m_bEngineReady.load(std::memory_order_acquire))
+            {
+                std::lock_guard<std::mutex> lkQ(pGuard->pOwner->m_muInjectQueue);
+                if (pGuard->pOwner->m_qInjectRequests.size() >= 16)
+                {
+                    pGuard->pOwner->m_qInjectRequests.pop_front();
+                }
+                pGuard->pOwner->m_qInjectRequests.push_back({true, stPacket.vData[0]});
+            }
+        }),
+    PMSCellFaultCallback(
+        [pGuard = m_pCallbackGuard](const rovecomm::RoveCommPacket<uint8_t>& stPacket)
+        {
+            const bool bFault = !stPacket.vData.empty() && stPacket.vData[0] != 0;
+            if (constants::BATTERY_CHECKS_ENABLED && bFault)
+            {
+                LOG_CRITICAL(logging::g_qSharedLogger, "Incoming PMS cell fault ({}). Triggering immediate abort!", stPacket.vData[0]);
+                std::lock_guard<std::mutex> lk(pGuard->mu);
+                if (pGuard->pOwner != nullptr && pGuard->pOwner->m_bEngineReady.load(std::memory_order_acquire))
+                {
+                    pGuard->pOwner->m_pEngine->TriggerAbortImmediate();
+                }
+            }
+        }),
+    PMSCellVoltageCallback(
+        [pGuard = m_pCallbackGuard](const rovecomm::RoveCommPacket<float>& stPacket)
+        {
+            if (stPacket.vData.size() != static_cast<size_t>(manifest::PMS::Telemetry::VOLTAGE.DATA_COUNT))
+            {
+                LOG_WARNING(logging::g_qSharedLogger,
+                            "Ignoring PMS VOLTAGE packet with {} floats (expected {}).",
+                            stPacket.vData.size(),
+                            manifest::PMS::Telemetry::VOLTAGE.DATA_COUNT);
+                return;
+            }
+            double dTotalCellVoltages   = 0.0;
+            int nValidCellVoltageValues = 0;
+            // Index 0 is pack voltage; indices 1..6 are cell voltages.
+            for (size_t siIter = 1; siIter < stPacket.vData.size(); ++siIter)
+            {
+                if (std::isfinite(stPacket.vData[siIter]) && stPacket.vData[siIter] >= 0.1f)
+                {
+                    dTotalCellVoltages += stPacket.vData[siIter];
+                    ++nValidCellVoltageValues;
+                }
+            }
+            if (nValidCellVoltageValues == 0)
+            {
+                LOG_WARNING(logging::g_qSharedLogger, "Incoming PMS VOLTAGE packet contained no valid cell voltages (>= 0.1 V); skipping battery check.");
+                return;
+            }
+            const double dAverageCellVoltage = dTotalCellVoltages / nValidCellVoltageValues;
+            if (constants::BATTERY_CHECKS_ENABLED && dAverageCellVoltage < constants::BATTERY_MINIMUM_CELL_VOLTAGE)
+            {
+                LOG_CRITICAL(logging::g_qSharedLogger,
+                             "Incoming PMS VOLTAGE: average cell voltage {} V below safe minimum {} V. Triggering immediate abort!",
+                             dAverageCellVoltage,
+                             constants::BATTERY_MINIMUM_CELL_VOLTAGE);
+                std::lock_guard<std::mutex> lk(pGuard->mu);
+                if (pGuard->pOwner != nullptr && pGuard->pOwner->m_bEngineReady.load(std::memory_order_acquire))
+                {
+                    pGuard->pOwner->m_pEngine->TriggerAbortImmediate();
+                }
+            }
+        })
 {
     LOG_INFO(logging::g_qSharedLogger, "Initializing State Machine (v2 engine adapter).");
     m_pCallbackGuard->pOwner = this;
@@ -168,39 +213,23 @@ StateMachineHandler::StateMachineHandler()
 
     if (network::g_pRoveCommUDPNode != nullptr)
     {
-        if (const auto it = manifest::Autonomy::COMMANDS.find("STARTAUTONOMY"); it != manifest::Autonomy::COMMANDS.end())
-        {
-            network::g_pRoveCommUDPNode->AddUDPCallback<uint8_t>(AutonomyStartCallback, it->second.DATA_ID);
-        }
-        if (const auto it = manifest::Autonomy::COMMANDS.find("DISABLEAUTONOMY"); it != manifest::Autonomy::COMMANDS.end())
-        {
-            network::g_pRoveCommUDPNode->AddUDPCallback<uint8_t>(AutonomyStopCallback, it->second.DATA_ID);
-        }
-        if (const auto it = manifest::Autonomy::COMMANDS.find("CLEARWAYPOINTS"); it != manifest::Autonomy::COMMANDS.end())
-        {
-            network::g_pRoveCommUDPNode->AddUDPCallback<uint8_t>(ClearWaypointsCallback, it->second.DATA_ID);
-        }
-        network::g_pRoveCommUDPNode->AddUDPCallback<uint8_t>(AutonomyRestartCallback, statemachine::v2::sm_packets::CMD_RESTART_AUTONOMY);
-        network::g_pRoveCommUDPNode->AddUDPCallback<uint8_t>(InjectStateCallback, statemachine::v2::sm_packets::CMD_INJECT_STATE);
-        network::g_pRoveCommUDPNode->AddUDPCallback<uint8_t>(InjectAstronautSubStateCallback, statemachine::v2::sm_packets::CMD_INJECT_ASTRO_SUBSTATE);
+        m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::STARTAUTONOMY>(AutonomyStartCallback));
+        m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::DISABLEAUTONOMY>(AutonomyStopCallback));
+        m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::CLEARWAYPOINTS>(ClearWaypointsCallback));
+        m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<uint8_t>(statemachine::v2::sm_packets::CMD_RESTART_AUTONOMY, AutonomyRestartCallback));
+        m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<uint8_t>(statemachine::v2::sm_packets::CMD_INJECT_STATE, InjectStateCallback));
+        m_vRoveCommCallbacks.push_back(
+            network::g_pRoveCommUDPNode->On<uint8_t>(statemachine::v2::sm_packets::CMD_INJECT_ASTRO_SUBSTATE, InjectAstronautSubStateCallback));
 
         if (constants::BATTERY_CHECKS_ENABLED)
         {
-            rovecomm::RoveCommPacket<uint8_t> stSubscribePacket;
-            stSubscribePacket.unDataId    = manifest::System::SUBSCRIBE_DATA_ID;
-            stSubscribePacket.unDataCount = 0;
-            stSubscribePacket.eDataType   = manifest::DataTypes::UINT8_T;
-            network::g_pRoveCommUDPNode->SendUDPPacket(stSubscribePacket, manifest::PMS::IP_ADDRESS.IP_STR.c_str(), constants::ROVECOMM_OUTGOING_UDP_PORT);
+            const manifest::AddressEntry& stPMSAddr = constants::MODE_SIM ? constants::SIM_IP_ADDRESS : manifest::PMS::IP_ADDRESS;
+            network::g_pRoveCommUDPNode->Subscribe(stPMSAddr, constants::ROVECOMM_OUTGOING_UDP_PORT);
 
-            // Fix legacy nonexistent PMS::TELEMETRY["CELLVOLTAGE"] lookup -> CELLUNDERVOLTAGE (4201) + CELLCRITICAL (4202).
-            if (const auto it = manifest::PMS::ERROR.find("CELLUNDERVOLTAGE"); it != manifest::PMS::ERROR.end())
-            {
-                network::g_pRoveCommUDPNode->AddUDPCallback<uint8_t>(PMSCellFaultCallback, it->second.DATA_ID);
-            }
-            if (const auto it = manifest::PMS::ERROR.find("CELLCRITICAL"); it != manifest::PMS::ERROR.end())
-            {
-                network::g_pRoveCommUDPNode->AddUDPCallback<uint8_t>(PMSCellFaultCallback, it->second.DATA_ID);
-            }
+            // Proactive soft-abort on PMS VOLTAGE (4101) plus hardware fault backup on CELLUNDERVOLTAGE (4201) / CELLCRITICAL (4202).
+            m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<manifest::PMS::Telemetry::VOLTAGE>(PMSCellVoltageCallback));
+            m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<manifest::PMS::Errors::CELLUNDERVOLTAGE>(PMSCellFaultCallback));
+            m_vRoveCommCallbacks.push_back(network::g_pRoveCommUDPNode->On<manifest::PMS::Errors::CELLCRITICAL>(PMSCellFaultCallback));
         }
     }
 
@@ -209,6 +238,13 @@ StateMachineHandler::StateMachineHandler()
 
 StateMachineHandler::~StateMachineHandler()
 {
+    if (network::g_pRoveCommUDPNode != nullptr)
+    {
+        for (const rovecomm::CallbackHandle& stHandle : m_vRoveCommCallbacks)
+        {
+            network::g_pRoveCommUDPNode->Clear(stHandle);
+        }
+    }
     {
         std::lock_guard<std::mutex> lk(m_pCallbackGuard->mu);
         m_pCallbackGuard->pOwner = nullptr;
@@ -237,44 +273,44 @@ void StateMachineHandler::BuildEngineOnce()
     m_pGeoPlannerAdapter = std::make_unique<statemachine::v2::GeoPlannerAdapter>(*globals::g_pGeoPlanner, globals::g_pLiDARHandler);
     m_pFollowerAdapter   = std::make_unique<statemachine::v2::StanleyPathFollowerAdapter>();
     // NOTE: Obstacle Avoidance team (Sam & Simon) wires live ZED/LiDAR providers here; IMU tilt checks are active by default.
-    m_pSafetyMonitor     = std::make_unique<statemachine::v2::SafetyMonitor>();
-    m_pPerceptionAdapter = std::make_unique<statemachine::v2::PerceptionServiceAdapter>(globals::g_pTagDetectionHandler, globals::g_pCameraHandler);
-    m_pAstronautComms    = std::make_unique<statemachine::v2::AstronautCommsAdapter>(network::g_pRoveCommUDPNode);
-    m_pLightingAdapter   = std::make_unique<statemachine::v2::LightingAndTelemetryAdapter>(globals::g_pMultimediaBoard, network::g_pRoveCommUDPNode);
+    m_pSafetyMonitor           = std::make_unique<statemachine::v2::SafetyMonitor>();
+    m_pPerceptionAdapter       = std::make_unique<statemachine::v2::PerceptionServiceAdapter>(globals::g_pTagDetectionHandler, globals::g_pCameraHandler);
+    m_pAstronautComms          = std::make_unique<statemachine::v2::AstronautCommsAdapter>(network::g_pRoveCommUDPNode);
+    m_pLightingAdapter         = std::make_unique<statemachine::v2::LightingAndTelemetryAdapter>(globals::g_pMultimediaBoard, network::g_pRoveCommUDPNode);
 
-    m_pNavExecutor = std::make_unique<statemachine::v2::NavigationExecutor>(*m_pGeoPlannerAdapter,
-                                                                            *m_pFollowerAdapter,
-                                                                            *m_pDriveAdapter,
-                                                                            *m_pPoseEstimator,
-                                                                            *m_pWaypointAdapter,
-                                                                            *m_pSafetyMonitor,
-                                                                            m_Clock);
+    m_pNavExecutor             = std::make_unique<statemachine::v2::NavigationExecutor>(*m_pGeoPlannerAdapter,
+                                                                                        *m_pFollowerAdapter,
+                                                                                        *m_pDriveAdapter,
+                                                                                        *m_pPoseEstimator,
+                                                                                        *m_pWaypointAdapter,
+                                                                                        *m_pSafetyMonitor,
+                                                                                        m_Clock);
 
-    const bool bInjectEnabled = (AUTONOMY_ENABLE_STATE_INJECTION != 0) || constants::ENABLE_STATE_INJECTION;
+    const bool bInjectEnabled  = (AUTONOMY_ENABLE_STATE_INJECTION != 0) || constants::ENABLE_STATE_INJECTION;
     m_DispatcherBridge.pTarget = &m_pEngine;
 
-    m_pFactory = std::make_unique<statemachine::v2::StateMachineFactory>(*m_pDriveAdapter,
-                                                                         *m_pPoseEstimator,
-                                                                         *m_pWaypointAdapter,
-                                                                         *m_pNavExecutor,
-                                                                         *m_pPerceptionAdapter,
-                                                                         *m_pSafetyMonitor,
-                                                                         *m_pLightingAdapter,
-                                                                         *m_pAutoheadDriver,
-                                                                         *m_pAstronautComms,
-                                                                         m_Clock,
-                                                                         m_DispatcherBridge,
-                                                                         m_stBootstrapRetries);
+    m_pFactory                 = std::make_unique<statemachine::v2::StateMachineFactory>(*m_pDriveAdapter,
+                                                                                         *m_pPoseEstimator,
+                                                                                         *m_pWaypointAdapter,
+                                                                                         *m_pNavExecutor,
+                                                                                         *m_pPerceptionAdapter,
+                                                                                         *m_pSafetyMonitor,
+                                                                                         *m_pLightingAdapter,
+                                                                                         *m_pAutoheadDriver,
+                                                                                         *m_pAstronautComms,
+                                                                                         m_Clock,
+                                                                                         m_DispatcherBridge,
+                                                                                         m_stBootstrapRetries);
 
-    m_pEngine = std::make_unique<statemachine::v2::StateMachineEngine>(*m_pFactory,
-                                                                       *m_pDriveAdapter,
-                                                                       *m_pPoseEstimator,
-                                                                       *m_pWaypointAdapter,
-                                                                       *m_pNavExecutor,
-                                                                       *m_pAutoheadDriver,
-                                                                       *m_pLightingAdapter,
-                                                                       m_Clock,
-                                                                       bInjectEnabled);
+    m_pEngine                  = std::make_unique<statemachine::v2::StateMachineEngine>(*m_pFactory,
+                                                                                        *m_pDriveAdapter,
+                                                                                        *m_pPoseEstimator,
+                                                                                        *m_pWaypointAdapter,
+                                                                                        *m_pNavExecutor,
+                                                                                        *m_pAutoheadDriver,
+                                                                                        *m_pLightingAdapter,
+                                                                                        m_Clock,
+                                                                                        bInjectEnabled);
 
     // Share the engine's single LegRetryContext so leg resets propagate to every v2 state.
     m_pFactory->SetLegRetryContext(m_pEngine->GetLegRetryContext());
@@ -309,7 +345,7 @@ void StateMachineHandler::StartStateMachine()
         return;
     }
 
-    // Build engine and adapters BEFORE starting the worker thread (never hold a lock across AddUDPCallback or Step).
+    // Build engine and adapters BEFORE starting the worker thread (never hold a lock across On() or Step()).
     BuildEngineOnce();
     m_eLastState.store(statemachine::States::eIdle);
     m_ePreviousState.store(statemachine::States::eIdle);

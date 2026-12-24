@@ -29,11 +29,11 @@ class StateMachineHandlerTest : public TestingBase<StateMachineHandlerTest>
 
         void TestSetup() override
         {
-            m_pSavedDrive      = globals::g_pDriveBoard;
-            m_pSavedWaypoints  = globals::g_pWaypointHandler;
-            m_pSavedPlanner    = globals::g_pGeoPlanner;
-            m_pSavedMultimedia = globals::g_pMultimediaBoard;
-            m_pSavedUdp        = network::g_pRoveCommUDPNode;
+            m_pSavedDrive               = globals::g_pDriveBoard;
+            m_pSavedWaypoints           = globals::g_pWaypointHandler;
+            m_pSavedPlanner             = globals::g_pGeoPlanner;
+            m_pSavedMultimedia          = globals::g_pMultimediaBoard;
+            m_pSavedUdp                 = network::g_pRoveCommUDPNode;
 
             globals::g_pDriveBoard      = nullptr;
             globals::g_pWaypointHandler = nullptr;
@@ -52,44 +52,43 @@ class StateMachineHandlerTest : public TestingBase<StateMachineHandlerTest>
         }
 
         static void BuildEngine(StateMachineHandler& rHandler) { rHandler.BuildEngineOnce(); }
+
         static size_t InjectQueueSize(StateMachineHandler& rHandler)
         {
             std::lock_guard<std::mutex> lk(rHandler.m_muInjectQueue);
             return rHandler.m_qInjectRequests.size();
         }
+
         static uint8_t FirstInjectValue(StateMachineHandler& rHandler)
         {
             std::lock_guard<std::mutex> lk(rHandler.m_muInjectQueue);
             return rHandler.m_qInjectRequests.front().unValue;
         }
+
         static bool FirstInjectIsAstronaut(StateMachineHandler& rHandler)
         {
             std::lock_guard<std::mutex> lk(rHandler.m_muInjectQueue);
             return rHandler.m_qInjectRequests.front().bAstronautSubState;
         }
-        static void FireInjectState(StateMachineHandler& rHandler, const rovecomm::RoveCommPacket<uint8_t>& stPkt)
-        {
-            sockaddr_in stAddr{};
-            rHandler.InjectStateCallback(stPkt, stAddr);
-        }
-        static void FireInjectAstro(StateMachineHandler& rHandler, const rovecomm::RoveCommPacket<uint8_t>& stPkt)
-        {
-            sockaddr_in stAddr{};
-            rHandler.InjectAstronautSubStateCallback(stPkt, stAddr);
-        }
+
+        static void FireInjectState(StateMachineHandler& rHandler, const rovecomm::RoveCommPacket<uint8_t>& stPkt) { rHandler.InjectStateCallback(stPkt); }
+
+        static void FireInjectAstro(StateMachineHandler& rHandler, const rovecomm::RoveCommPacket<uint8_t>& stPkt) { rHandler.InjectAstronautSubStateCallback(stPkt); }
+
         static void FireStart(StateMachineHandler& rHandler)
         {
             rovecomm::RoveCommPacket<uint8_t> stPkt{};
-            sockaddr_in stAddr{};
-            rHandler.AutonomyStartCallback(stPkt, stAddr);
+            rHandler.AutonomyStartCallback(stPkt);
         }
+
         static void FireStop(StateMachineHandler& rHandler)
         {
             rovecomm::RoveCommPacket<uint8_t> stPkt{};
-            sockaddr_in stAddr{};
-            rHandler.AutonomyStopCallback(stPkt, stAddr);
+            rHandler.AutonomyStopCallback(stPkt);
         }
+
         static void DrainInject(StateMachineHandler& rHandler) { rHandler.DrainInjectRequests(); }
+
         static bool IsEngineReady(const StateMachineHandler& rHandler) { return rHandler.m_bEngineReady.load(); }
 };
 

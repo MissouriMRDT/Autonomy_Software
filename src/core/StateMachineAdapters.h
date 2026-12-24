@@ -33,13 +33,13 @@ namespace statemachine::v2
     // Planned Autonomy / Astronaut RIM RoveComm packet IDs (formal manifest PR lives in RoveComm_Base).
     namespace sm_packets
     {
-        constexpr uint16_t CMD_RESTART_AUTONOMY       = 11013;
-        constexpr uint16_t CMD_INJECT_STATE           = 11020;
-        constexpr uint16_t CMD_INJECT_ASTRO_SUBSTATE  = 11021;
-        constexpr uint16_t TELEM_ASTRONAUT_SUBSTATE   = 11106;
-        constexpr uint16_t CMD_ASTRONAUT_COMMAND      = 15000;
-        constexpr uint16_t TELEM_ASTRONAUT_GPS        = 15100;
-        constexpr uint16_t TELEM_ASTRONAUT_FEEDBACK   = 15101;
+        constexpr uint16_t CMD_RESTART_AUTONOMY      = 11013;
+        constexpr uint16_t CMD_INJECT_STATE          = 11020;
+        constexpr uint16_t CMD_INJECT_ASTRO_SUBSTATE = 11021;
+        constexpr uint16_t TELEM_ASTRONAUT_SUBSTATE  = 11106;
+        constexpr uint16_t CMD_ASTRONAUT_COMMAND     = 15000;
+        constexpr uint16_t TELEM_ASTRONAUT_GPS       = 15100;
+        constexpr uint16_t TELEM_ASTRONAUT_FEEDBACK  = 15101;
     }    // namespace sm_packets
 
     class PerceptionServiceAdapter final : public IPerceptionService
@@ -56,10 +56,7 @@ namespace statemachine::v2
             void CloseDownwardCamera() override;
             void SaveDetectionOverlay(const std::string& szTag) override;
 
-            static MarkerDetection SelectBestMarker(const std::vector<tagdetectutils::ArucoTag>& vTags,
-                                                    int nTagId,
-                                                    bool bFromRearCam,
-                                                    uint64_t ullFrameSeq);
+            static MarkerDetection SelectBestMarker(const std::vector<tagdetectutils::ArucoTag>& vTags, int nTagId, bool bFromRearCam, uint64_t ullFrameSeq);
             static std::string SanitizeOverlayTag(const std::string& szTag);
 
         private:
@@ -110,6 +107,8 @@ namespace statemachine::v2
             };
 
             std::shared_ptr<CallbackGuard> m_pCallbackGuard;
+            rovecomm::RoveCommUDP* m_pUdpNode = nullptr;
+            std::vector<rovecomm::CallbackHandle> m_vRoveCommCallbacks;
             mutable std::mutex m_muComms;
             std::deque<uint8_t> m_qCommands;
             std::optional<geoops::GPSCoordinate> m_optAstronautGps;

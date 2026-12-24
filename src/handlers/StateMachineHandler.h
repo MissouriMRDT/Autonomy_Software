@@ -32,9 +32,12 @@
 #include <RoveComm/RoveCommManifest.h>
 #include <atomic>
 #include <deque>
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <vector>
 
 /// \endcond
 
@@ -50,6 +53,7 @@ class StateMachineHandler : private AutonomyThread<void>
         struct EngineDispatcherBridge final : public statemachine::v2::IEventDispatcher
         {
                 std::unique_ptr<statemachine::v2::StateMachineEngine>* pTarget = nullptr;
+
                 void EnqueueEvent(statemachine::v2::Event eEvent) override
                 {
                     if (pTarget != nullptr && *pTarget != nullptr)
@@ -57,6 +61,7 @@ class StateMachineHandler : private AutonomyThread<void>
                         (*pTarget)->EnqueueEvent(eEvent);
                     }
                 }
+
                 void EnqueueExternalEvent(statemachine::v2::Event eEvent) override
                 {
                     if (pTarget != nullptr && *pTarget != nullptr)
@@ -82,6 +87,7 @@ class StateMachineHandler : private AutonomyThread<void>
 
         std::shared_ptr<ZEDCamera> m_pMainCam;
         std::shared_ptr<CallbackGuard> m_pCallbackGuard;
+        std::vector<rovecomm::CallbackHandle> m_vRoveCommCallbacks;
         PendingImuRequest m_stImuSlot;
 
         statemachine::v2::SteadyClock m_Clock;
@@ -113,13 +119,14 @@ class StateMachineHandler : private AutonomyThread<void>
         void ThreadedContinuousCode() override;
         void PooledLinearCode() override;
 
-        const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&, const sockaddr_in&)> AutonomyStartCallback;
-        const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&, const sockaddr_in&)> AutonomyStopCallback;
-        const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&, const sockaddr_in&)> AutonomyRestartCallback;
-        const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&, const sockaddr_in&)> ClearWaypointsCallback;
-        const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&, const sockaddr_in&)> InjectStateCallback;
-        const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&, const sockaddr_in&)> InjectAstronautSubStateCallback;
-        const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&, const sockaddr_in&)> PMSCellFaultCallback;
+        const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&)> AutonomyStartCallback;
+        const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&)> AutonomyStopCallback;
+        const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&)> AutonomyRestartCallback;
+        const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&)> ClearWaypointsCallback;
+        const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&)> InjectStateCallback;
+        const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&)> InjectAstronautSubStateCallback;
+        const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&)> PMSCellFaultCallback;
+        const std::function<void(const rovecomm::RoveCommPacket<float>&)> PMSCellVoltageCallback;
 
     public:
         friend class StateMachineHandlerTest;
