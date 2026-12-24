@@ -129,8 +129,8 @@ class ZEDCamera : public Camera<cv::Mat>
         /******************************************************************************
          * @brief A lightweight snapshot of the camera's frequently-polled status. It is
          *      built and published once per producer iteration (on the owning thread,
-         *      where all SDK access is legal) so status accessors become lock-free reads
-         *      instead of foreign-thread SDK calls.
+         *      where all SDK access is legal) so status accessors become non-blocking
+         *      reads instead of foreign-thread SDK calls.
          *
          * @author clayjay3 (claytonraycowen@gmail.com)
          * @date 2026-07-24
@@ -194,9 +194,8 @@ class ZEDCamera : public Camera<cv::Mat>
             m_unCameraSerialNumber = unCameraSerialNumber;
 
             // Teach the command queue how to tell whether this camera's thread is still able to
-            // drain it. Without this, a command posted after the camera thread has stopped (for
-            // example when the camera was never present and ThreadedContinuousCode() self-stopped)
-            // would sit in the queue forever and block its caller forever.
+            // drain it. Without this, a command posted after the camera thread has stopped would sit
+            // in the queue forever and block its caller forever.
             m_cmdQueue.SetDrainerLivenessCheck(
                 [this]()
                 {
@@ -215,10 +214,8 @@ class ZEDCamera : public Camera<cv::Mat>
          ******************************************************************************/
         virtual ~ZEDCamera() = default;
 
-        // NOTE: All data delivery (frames, depth, point clouds, pose, floor plane, sensors and
-        // detected objects) is handled by this class's publish-latest channels. Consumers hold a
-        // Reader to express demand and Get() the newest immutable snapshot, so there are no
-        // per-consumer request methods on this interface. See the publisher accessors below.
+        // NOTE: Frames, depth, point clouds, pose, floor plane, sensors and detected objects are
+        // all delivered through this class's publish-latest channels. See the Reader accessors below.
 
         /******************************************************************************
          * @brief Resets the positional tracking of the camera.
@@ -477,85 +474,141 @@ class ZEDCamera : public Camera<cv::Mat>
 
         /******************************************************************************
          * @brief Read handle for the BGRA frame channel (CPU memory).
+         *
          * @return pubsub::Reader<cv::Mat> - A demand-carrying read handle for the CPU frame channel.
+         *
+         * @author clayjay3 (claytonraycowen@gmail.com)
+         * @date 2026-07-24
          ******************************************************************************/
         pubsub::Reader<cv::Mat> GetFrameCPUReader() { return m_pubFrameCPU.CreateReader(); }
 
         /******************************************************************************
          * @brief Read handle for the BGRA frame channel (GPU memory).
+         *
          * @return pubsub::Reader<cv::cuda::GpuMat> - A demand-carrying read handle for the GPU frame channel.
+         *
+         * @author clayjay3 (claytonraycowen@gmail.com)
+         * @date 2026-07-24
          ******************************************************************************/
         pubsub::Reader<cv::cuda::GpuMat> GetFrameGPUReader() { return m_pubFrameGPU.CreateReader(); }
 
         /******************************************************************************
          * @brief Read handle for the depth measure channel (CPU memory).
+         *
          * @return pubsub::Reader<cv::Mat> - A demand-carrying read handle for the CPU depth measure channel.
+         *
+         * @author clayjay3 (claytonraycowen@gmail.com)
+         * @date 2026-07-24
          ******************************************************************************/
         pubsub::Reader<cv::Mat> GetDepthMeasureCPUReader() { return m_pubDepthMeasureCPU.CreateReader(); }
 
         /******************************************************************************
          * @brief Read handle for the depth measure channel (GPU memory).
+         *
          * @return pubsub::Reader<cv::cuda::GpuMat> - A demand-carrying read handle for the GPU depth measure channel.
+         *
+         * @author clayjay3 (claytonraycowen@gmail.com)
+         * @date 2026-07-24
          ******************************************************************************/
         pubsub::Reader<cv::cuda::GpuMat> GetDepthMeasureGPUReader() { return m_pubDepthMeasureGPU.CreateReader(); }
 
         /******************************************************************************
          * @brief Read handle for the depth image (grayscale) channel (CPU memory).
+         *
          * @return pubsub::Reader<cv::Mat> - A demand-carrying read handle for the CPU depth image channel.
+         *
+         * @author clayjay3 (claytonraycowen@gmail.com)
+         * @date 2026-07-24
          ******************************************************************************/
         pubsub::Reader<cv::Mat> GetDepthImageCPUReader() { return m_pubDepthImageCPU.CreateReader(); }
 
         /******************************************************************************
          * @brief Read handle for the depth image (grayscale) channel (GPU memory).
+         *
          * @return pubsub::Reader<cv::cuda::GpuMat> - A demand-carrying read handle for the GPU depth image channel.
+         *
+         * @author clayjay3 (claytonraycowen@gmail.com)
+         * @date 2026-07-24
          ******************************************************************************/
         pubsub::Reader<cv::cuda::GpuMat> GetDepthImageGPUReader() { return m_pubDepthImageGPU.CreateReader(); }
 
         /******************************************************************************
          * @brief Read handle for the point cloud channel (CPU memory).
+         *
          * @return pubsub::Reader<cv::Mat> - A demand-carrying read handle for the CPU point cloud channel.
+         *
+         * @author clayjay3 (claytonraycowen@gmail.com)
+         * @date 2026-07-24
          ******************************************************************************/
         pubsub::Reader<cv::Mat> GetPointCloudCPUReader() { return m_pubPointCloudCPU.CreateReader(); }
 
         /******************************************************************************
          * @brief Read handle for the point cloud channel (GPU memory).
+         *
          * @return pubsub::Reader<cv::cuda::GpuMat> - A demand-carrying read handle for the GPU point cloud channel.
+         *
+         * @author clayjay3 (claytonraycowen@gmail.com)
+         * @date 2026-07-24
          ******************************************************************************/
         pubsub::Reader<cv::cuda::GpuMat> GetPointCloudGPUReader() { return m_pubPointCloudGPU.CreateReader(); }
 
         /******************************************************************************
          * @brief Read handle for the realigned positional pose channel.
+         *
          * @return pubsub::Reader<Pose> - A demand-carrying read handle for the pose channel.
+         *
+         * @author clayjay3 (claytonraycowen@gmail.com)
+         * @date 2026-07-24
          ******************************************************************************/
         pubsub::Reader<Pose> GetPoseReader() { return m_pubPose.CreateReader(); }
 
         /******************************************************************************
          * @brief Read handle for the floor plane channel.
+         *
          * @return pubsub::Reader<sl::Plane> - A demand-carrying read handle for the floor plane channel.
+         *
+         * @author clayjay3 (claytonraycowen@gmail.com)
+         * @date 2026-07-24
          ******************************************************************************/
         pubsub::Reader<sl::Plane> GetFloorPlaneReader() { return m_pubFloorPlane.CreateReader(); }
 
         /******************************************************************************
          * @brief Read handle for the sensors data channel.
+         *
          * @return pubsub::Reader<sl::SensorsData> - A demand-carrying read handle for the sensors channel.
+         *
+         * @author clayjay3 (claytonraycowen@gmail.com)
+         * @date 2026-07-24
          ******************************************************************************/
         pubsub::Reader<sl::SensorsData> GetSensorsReader() { return m_pubSensors.CreateReader(); }
 
         /******************************************************************************
          * @brief Read handle for the detected objects channel.
+         *
          * @return pubsub::Reader<std::vector<sl::ObjectData>> - A demand-carrying read handle for the objects channel.
+         *
+         * @author clayjay3 (claytonraycowen@gmail.com)
+         * @date 2026-07-24
          ******************************************************************************/
         pubsub::Reader<std::vector<sl::ObjectData>> GetObjectsReader() { return m_pubObjects.CreateReader(); }
 
         /******************************************************************************
          * @brief Read handle for the batched detected objects channel.
+         *
          * @return pubsub::Reader<std::vector<sl::ObjectsBatch>> - A demand-carrying read handle for the batched objects channel.
+         *
+         * @author clayjay3 (claytonraycowen@gmail.com)
+         * @date 2026-07-24
          ******************************************************************************/
         pubsub::Reader<std::vector<sl::ObjectsBatch>> GetBatchedObjectsReader() { return m_pubBatchedObjects.CreateReader(); }
 
         /******************************************************************************
          * @brief Read handle for the camera status channel (non-blocking status reads).
+         *
          * @return pubsub::Reader<CameraStatus> - A demand-carrying read handle for the status channel.
+         *
+         * @author clayjay3 (claytonraycowen@gmail.com)
+         * @date 2026-07-24
          ******************************************************************************/
         pubsub::Reader<CameraStatus> GetStatusReader() { return m_pubStatus.CreateReader(); }
 

@@ -41,6 +41,9 @@ class CommandQueueTests : public TestingBase<CommandQueueTests>
 
 /******************************************************************************
  * @brief A posted command runs only when the owner drains, on the owner thread.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(CommandQueueTests, PostAndDrainRunsCommand)
 {
@@ -56,6 +59,9 @@ TEST_F(CommandQueueTests, PostAndDrainRunsCommand)
 
 /******************************************************************************
  * @brief PostWithResult delivers the command's return value via a future.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(CommandQueueTests, PostWithResultReturnsValue)
 {
@@ -67,6 +73,9 @@ TEST_F(CommandQueueTests, PostWithResultReturnsValue)
 
 /******************************************************************************
  * @brief PostWithResult<void> completes its future when drained.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(CommandQueueTests, PostWithResultVoid)
 {
@@ -80,6 +89,9 @@ TEST_F(CommandQueueTests, PostWithResultVoid)
 
 /******************************************************************************
  * @brief An exception thrown by a result command is delivered to its future.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(CommandQueueTests, CommandExceptionRoutedToFuture)
 {
@@ -92,6 +104,9 @@ TEST_F(CommandQueueTests, CommandExceptionRoutedToFuture)
 /******************************************************************************
  * @brief A throwing fire-and-forget command is reported and swallowed, and the
  *      loop continues to the next command.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(CommandQueueTests, FireAndForgetExceptionSwallowedAndReported)
 {
@@ -108,6 +123,9 @@ TEST_F(CommandQueueTests, FireAndForgetExceptionSwallowedAndReported)
 
 /******************************************************************************
  * @brief Commands execute in the order posted.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(CommandQueueTests, CommandsRunInFifoOrder)
 {
@@ -125,6 +143,9 @@ TEST_F(CommandQueueTests, CommandsRunInFifoOrder)
 
 /******************************************************************************
  * @brief Shutting down cancels pending result futures instead of stranding them.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(CommandQueueTests, ShutdownCancelsPendingFuturesNoHang)
 {
@@ -151,6 +172,9 @@ TEST_F(CommandQueueTests, PostAfterShutdownIsCancelled)
 
 /******************************************************************************
  * @brief Destroying the queue with pending work cancels it (no broken promise).
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(CommandQueueTests, DestructorCancelsPendingNoStrand)
 {
@@ -164,6 +188,9 @@ TEST_F(CommandQueueTests, DestructorCancelsPendingNoStrand)
 
 /******************************************************************************
  * @brief Commands run on the draining thread, not the posting thread.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(CommandQueueTests, CommandsRunOnDrainingThread)
 {
@@ -187,6 +214,9 @@ TEST_F(CommandQueueTests, CommandsRunOnDrainingThread)
 /******************************************************************************
  * @brief Many concurrent posters and one drainer: every future resolves. Best
  *      run under ThreadSanitizer.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(CommandQueueTests, ConcurrentPostersSingleDrainerDeliversAll)
 {
@@ -248,9 +278,10 @@ TEST_F(CommandQueueTests, ConcurrentPostersSingleDrainerDeliversAll)
 
 /******************************************************************************
  * @brief With a liveness predicate reporting a dead owner, a result-bearing command
- *      is cancelled at post time instead of sitting in the queue forever. This is the
- *      regression test for the hang that occurred when a camera thread self-stopped
- *      (camera not present) and a foreign thread then posted a control command.
+ *      is cancelled at post time instead of sitting in the queue forever.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(CommandQueueTests, PostWhenDrainerDeadIsCancelledNotStranded)
 {
@@ -271,6 +302,9 @@ TEST_F(CommandQueueTests, PostWhenDrainerDeadIsCancelledNotStranded)
 /******************************************************************************
  * @brief A caller already blocked in PostAndWait() is released when the owning
  *      thread dies mid-wait, rather than blocking forever.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(CommandQueueTests, BlockedCallerReleasedWhenDrainerDiesMidWait)
 {
@@ -306,6 +340,9 @@ TEST_F(CommandQueueTests, BlockedCallerReleasedWhenDrainerDiesMidWait)
 /******************************************************************************
  * @brief A live owner still executes everything normally; the liveness gate must
  *      not cancel commands spuriously.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(CommandQueueTests, LiveDrainerStillExecutesEveryCommand)
 {
@@ -339,6 +376,9 @@ TEST_F(CommandQueueTests, LiveDrainerStillExecutesEveryCommand)
 
 /******************************************************************************
  * @brief Fire-and-forget posts are dropped (not queued) when the owner is dead.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(CommandQueueTests, FireAndForgetDroppedWhenDrainerDead)
 {
@@ -356,6 +396,9 @@ TEST_F(CommandQueueTests, FireAndForgetDroppedWhenDrainerDead)
 /******************************************************************************
  * @brief CancelPending() releases waiting callers without permanently shutting the
  *      queue down, so an owner that restarts can still accept new commands.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(CommandQueueTests, CancelPendingDoesNotPermanentlyShutDown)
 {
@@ -373,10 +416,11 @@ TEST_F(CommandQueueTests, CancelPendingDoesNotPermanentlyShutDown)
 }
 
 /******************************************************************************
- * @brief A caller that gives up withdraws only its OWN command. This used to call
- *      CancelPending(), which discarded every other caller's queued work too - so one
- *      impatient waiter during a transient stop destroyed commands that would have
- *      run correctly a moment later.
+ * @brief A caller that gives up withdraws only its own command. Every other caller's
+ *      queued work must still run.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(CommandQueueTests, CancelCommandWithdrawsOnlyTheNamedCommand)
 {
@@ -407,6 +451,9 @@ TEST_F(CommandQueueTests, CancelCommandWithdrawsOnlyTheNamedCommand)
 /******************************************************************************
  * @brief Cancelling an id that is not queued is a no-op that reports false, rather
  *      than disturbing anything else.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(CommandQueueTests, CancelCommandOnUnknownIdIsHarmless)
 {

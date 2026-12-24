@@ -245,10 +245,8 @@ class Camera : public AutonomyThread<void>
         Pose m_stCameraPoseOffset;
         std::atomic_bool m_bEnableRecordingFlag;
 
-        // NOTE: Frame delivery is handled entirely by each concrete camera's publish-latest
-        // channel (see BasicCamera::GetFramePublisher / ZEDCamera::GetFrameCPUPublisher, etc.).
-        // Consumers hold a Reader to express demand and Get() the newest immutable snapshot, so
-        // this interface declares no frame-request method at all.
+        // NOTE: Frames are delivered through each camera's publish-latest channels. See
+        // BasicCamera::GetFrameReader(), ZEDCamera::GetFrameCPUReader(), etc.
 
     private:
         // Declare private methods and member variables.

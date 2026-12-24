@@ -11,9 +11,6 @@
 #ifndef BASICCAMERA_HPP
 #define BASICCAMERA_HPP
 
-// AutonomyConstants.h is needed for the publisher pool sizing constants used below. It is safe
-// to include here (it includes Camera.hpp, not this header, so there is no cycle) and without it
-// this header only compiles when some other header happens to have pulled constants in first.
 #include "../AutonomyConstants.h"
 #include "../util/threading/Publisher.hpp"
 #include "Camera.hpp"
@@ -173,7 +170,7 @@ class BasicCamera : public Camera<cv::Mat>
 
         // Publish-latest channel for the camera's BGRA frame. Producers copy each new
         // frame into a pooled snapshot and publish it; consumers read the newest
-        // snapshot without blocking the producer. Replaces the old frame request queue.
+        // snapshot without blocking the producer.
         // The explicit preallocation and growth ceiling keep steady state allocation free
         // and surface a snapshot-leaking consumer as a logged error rather than an OOM.
         pubsub::Publisher<cv::Mat> m_pubFrame{constants::PUBLISHER_POOL_PREALLOC, constants::PUBLISHER_POOL_GROWTH_CEILING};

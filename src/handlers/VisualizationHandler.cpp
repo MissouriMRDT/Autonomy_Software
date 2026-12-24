@@ -69,10 +69,8 @@ VisualizationHandler::VisualizationHandler(int nPort)
  ******************************************************************************/
 VisualizationHandler::~VisualizationHandler()
 {
-    // Stop and join this handler's thread BEFORE tearing down anything it uses. Without this the
-    // base AutonomyThread destructor is the first thing that waits on the thread, and by then the
-    // derived part of this object is already destroyed while ThreadedContinuousCode() (a derived
-    // virtual) may still be executing. Every other AutonomyThread child in the codebase does this.
+    // Stop and join the thread before tearing down anything it uses. The base class destructor
+    // also waits for it, but by then this class's members are already destroyed.
     this->RequestStop();
     this->Join();
 

@@ -174,7 +174,7 @@ void RunExample()
     // Loop forever, or until user hits ESC.
     while (true)
     {
-        // Load the newest snapshot of each channel ONCE into a local. These are lock-free,
+        // Load the newest snapshot of each channel ONCE into a local. These are
         // non-blocking reads; a null result simply means nothing has been published yet.
         bool bHaveNewImagery                    = false;
         unsigned long long ullThisFrameSequence = 0;

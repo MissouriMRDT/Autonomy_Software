@@ -22,8 +22,8 @@
  *
  *      1. Take a Reader once, and hold it for as long as
  *         you want the data produced. The camera only reads and publishes a data type
- *         while at least one subscriber is alive, so a channel nobody wants costs
- *         nothing. Letting the Subscription go out of scope withdraws that demand.
+ *         while at least one Reader is alive, so a channel nobody wants costs
+ *         nothing. Letting the Reader go out of scope withdraws that demand.
  *
  *      2. Get() the newest snapshot whenever you want it. This is a non-blocking read
  *         that never waits on the camera's loop, so your loop rate and the camera's are
@@ -119,6 +119,7 @@ void RunExample()
     // Withdraw our demand so the camera stops producing frames nobody is reading. This also
     // happens automatically when rdFrames goes out of scope.
     rdFrames.Release();
-    // Stop camera threads.
-    globals::g_pCameraHandler->StopAllCameras();
+    // Stop the camera thread. This example owns its camera, so there is no CameraHandler to stop.
+    ExampleBasicCam1->RequestStop();
+    ExampleBasicCam1->Join();
 }

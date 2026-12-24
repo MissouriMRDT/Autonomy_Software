@@ -27,10 +27,10 @@ namespace statemachine
     /******************************************************************************
      * @brief Aggregates all detected tags from each provided tag detector for both OpenCV and YOLO detection.
      *
-     *      Each detector's tags are read as a single lock-free load of its newest immutable
+     *      Each detector's tags are read as a single non-blocking load of its newest immutable
      *      snapshot, so this never blocks on a detector's loop. Detectors publish their detected
      *      tags unconditionally (the tags are already computed by the detection pass), so no
-     *      Reader is required only to keep it published, not to read it.
+     *      Reader has to be held to keep them coming.
      *
      * @param vDetectedArucoTags - Reference vector that will hold all of the aggregated detected Aruco tags.
      * @param vTagDetectors - Vector of pointers to tag detectors that will be read from.

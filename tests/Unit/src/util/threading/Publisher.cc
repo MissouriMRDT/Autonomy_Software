@@ -57,6 +57,9 @@ class PublisherTests : public TestingBase<PublisherTests>
 
 /******************************************************************************
  * @brief Get() before anything is published returns null and sequence is zero.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(PublisherTests, GetBeforePublishIsNull)
 {
@@ -91,6 +94,9 @@ TEST_F(PublisherTests, PublishThenGetReturnsValueAndStampsMetadata)
 
 /******************************************************************************
  * @brief With one live snapshot at a time and a big enough pool, misses stay 0.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(PublisherTests, SteadyStateHasZeroPoolMisses)
 {
@@ -107,6 +113,9 @@ TEST_F(PublisherTests, SteadyStateHasZeroPoolMisses)
 
 /******************************************************************************
  * @brief Holding more snapshots than preallocated grows the pool, never blocks.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(PublisherTests, ExhaustionGrowsAndCountsMissesNeverDeadlocks)
 {
@@ -125,6 +134,9 @@ TEST_F(PublisherTests, ExhaustionGrowsAndCountsMissesNeverDeadlocks)
 
 /******************************************************************************
  * @brief Passing a ceiling flags a breach (probable leak) but still grows.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(PublisherTests, GrowthCeilingBreachIsFlaggedButStillGrows)
 {
@@ -141,6 +153,9 @@ TEST_F(PublisherTests, GrowthCeilingBreachIsFlaggedButStillGrows)
 
 /******************************************************************************
  * @brief The optional initializer pre-sizes freshly allocated slots.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(PublisherTests, SlotInitializerPreSizesBuffers)
 {
@@ -152,6 +167,9 @@ TEST_F(PublisherTests, SlotInitializerPreSizesBuffers)
 /******************************************************************************
  * @brief The core safety property: a held snapshot is immutable while the
  *      producer churns thousands of recycling publishes underneath it.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(PublisherTests, HeldSnapshotIsImmutableAcrossManyProducerCycles)
 {
@@ -177,6 +195,9 @@ TEST_F(PublisherTests, HeldSnapshotIsImmutableAcrossManyProducerCycles)
 
 /******************************************************************************
  * @brief A snapshot handed to a consumer stays valid after its Publisher dies.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(PublisherTests, SnapshotOutlivesPublisherViaWeakPtrDeleter)
 {
@@ -197,6 +218,9 @@ TEST_F(PublisherTests, SnapshotOutlivesPublisherViaWeakPtrDeleter)
 
 /******************************************************************************
  * @brief HasReaders reflects the number of live Reader handles.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(PublisherTests, ReaderTracksDemand)
 {
@@ -216,6 +240,9 @@ TEST_F(PublisherTests, ReaderTracksDemand)
 
 /******************************************************************************
  * @brief Moving a Reader transfers its demand without dropping it.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(PublisherTests, ReaderMoveSemantics)
 {
@@ -237,6 +264,9 @@ TEST_F(PublisherTests, ReaderMoveSemantics)
  * @brief A Reader that outlives its Publisher must stay usable, not dangle. The
  *      channel is kept alive by the Reader, so Get() keeps returning the last value
  *      that was published rather than reading freed memory.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(PublisherTests, ReaderOutlivingPublisherStaysUsable)
 {
@@ -263,6 +293,9 @@ TEST_F(PublisherTests, ReaderOutlivingPublisherStaysUsable)
 /******************************************************************************
  * @brief A default-constructed Reader is inactive and reads as empty rather than
  *      crashing, so it is safe as a not-yet-assigned member.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(PublisherTests, InactiveReaderReadsEmpty)
 {
@@ -277,6 +310,9 @@ TEST_F(PublisherTests, InactiveReaderReadsEmpty)
 /******************************************************************************
  * @brief One producer and several consumers: reads are never torn, growth is
  *      bounded. Best run under ThreadSanitizer.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(PublisherTests, ConcurrentPublishAndGetNoTears)
 {
@@ -341,6 +377,9 @@ TEST_F(PublisherTests, ConcurrentPublishAndGetNoTears)
  *      deliberate - it is what lets copyTo() and std::vector reuse capacity - but it
  *      is the single sharpest edge on this API, so pin it down: a producer that
  *      writes only some fields republishes the rest of the last frame.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(PublisherTests, AcquireReturnsRecycledSlotStillHoldingPreviousData)
 {
@@ -372,6 +411,9 @@ TEST_F(PublisherTests, AcquireReturnsRecycledSlotStillHoldingPreviousData)
 /******************************************************************************
  * @brief WaitForNewer() returns as soon as the producer publishes past the given
  *      sequence, so consumers never have to spin on Get().
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(PublisherTests, WaitForNewerWakesOnPublish)
 {
@@ -411,6 +453,9 @@ TEST_F(PublisherTests, WaitForNewerWakesOnPublish)
  * @brief WaitForNewer() returns null (rather than hanging) when nothing new is
  *      published inside the timeout, so a stopped producer cannot pin a consumer's
  *      shutdown open.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(PublisherTests, WaitForNewerTimesOutWhenProducerIsSilent)
 {
@@ -431,9 +476,10 @@ TEST_F(PublisherTests, WaitForNewerTimesOutWhenProducerIsSilent)
 
 /******************************************************************************
  * @brief The growth ceiling handler fires on the producer thread at the exact
- *      allocation that breaches it, and exactly once. The old design only set a flag
- *      that a periodic sweep read seconds later, by which point a leaking consumer of
- *      full resolution frames has already allocated gigabytes.
+ *      allocation that breaches it, and exactly once.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(PublisherTests, GrowthCeilingHandlerFiresOnceAtTheBreach)
 {

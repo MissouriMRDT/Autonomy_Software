@@ -158,7 +158,7 @@ class ObjectDetector : public AutonomyThread<void>
         // Class member variables.
 
         std::shared_ptr<Camera<cv::Mat>> m_pCamera;
-        std::shared_ptr<yolomodel::pytorch::PyTorchInterpreter> m_pTorchDetector;
+        std::atomic<std::shared_ptr<yolomodel::pytorch::PyTorchInterpreter>> m_pTorchDetector;
         std::atomic<float> m_fTorchMinObjectConfidence;
         std::atomic<float> m_fTorchNMSThreshold;
         std::atomic_bool m_bTorchInitialized;

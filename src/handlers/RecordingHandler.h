@@ -95,7 +95,6 @@ class RecordingHandler : public AutonomyThread<void>
         std::vector<cv::VideoWriter> m_vCameraWriters;
         std::vector<bool> m_vRecordingToggles;
         std::vector<cv::Mat> m_vFrames;
-        std::vector<cv::cuda::GpuMat> m_vGPUFrames;
 
         // Read handles for the publish-latest channels this handler records from. A camera or
         // detector only produces a data type while at least one Reader for it is alive, so these

@@ -17,7 +17,6 @@
 
 /// \cond
 #include <atomic>
-#include <mutex>
 #include <opencv2/opencv.hpp>
 
 /// \endcond

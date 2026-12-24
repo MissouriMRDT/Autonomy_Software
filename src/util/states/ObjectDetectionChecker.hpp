@@ -27,10 +27,10 @@ namespace statemachine
     /******************************************************************************
      * @brief Aggregates all detected objects from each provided object detector.
      *
-     *      Each detector's objects are read as a single lock-free load of its newest immutable
+     *      Each detector's objects are read as a single non-blocking load of its newest immutable
      *      snapshot, so this never blocks on a detector's loop. Detectors publish their detected
      *      objects unconditionally (the objects are already computed by the detection pass), so no
-     *      Reader is required only to keep it published, not to read it.
+     *      Reader has to be held to keep them coming.
      *
      * @param vDetectedObjects - Reference vector that will hold all of the aggregated detected objects.
      * @param vObjectDetectors - Vector of pointers to object detectors that will be read from.

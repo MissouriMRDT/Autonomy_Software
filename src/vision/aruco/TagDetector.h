@@ -187,7 +187,7 @@ class TagDetector : public AutonomyThread<void>
         cv::aruco::ArucoDetector m_cvArucoDetector;
         cv::aruco::DetectorParameters m_cvArucoDetectionParams;
         cv::aruco::Dictionary m_cvTagDictionary;
-        std::shared_ptr<yolomodel::pytorch::PyTorchInterpreter> m_pTorchDetector;
+        std::atomic<std::shared_ptr<yolomodel::pytorch::PyTorchInterpreter>> m_pTorchDetector;
         std::atomic<float> m_fTorchMinObjectConfidence;
         std::atomic<float> m_fTorchNMSThreshold;
         std::atomic_bool m_bTorchInitialized;

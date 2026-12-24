@@ -48,7 +48,6 @@ RecordingHandler::RecordingHandler(RecordingMode eRecordingMode)
             m_vCameraWriters.resize(m_nTotalVideoFeeds);
             m_vRecordingToggles.resize(m_nTotalVideoFeeds);
             m_vFrames.resize(m_nTotalVideoFeeds);
-            m_vGPUFrames.resize(m_nTotalVideoFeeds);
             m_vFrameReadersCPU.resize(m_nTotalVideoFeeds);
             m_vFrameReadersGPU.resize(m_nTotalVideoFeeds);
             break;
@@ -341,7 +340,7 @@ void RecordingHandler::UpdateRecordableCameras()
  * @brief This method is used internally by the RecordingHandler to read and write the
  *      newest published frame from each camera stored in the member variable vectors.
  *
- *      Each read is a lock-free load of the camera's newest immutable snapshot, so this
+ *      Each read is a non-blocking load of the camera's newest immutable snapshot, so this
  *      never blocks on a camera's loop and no camera does any per-recorder copy work.
  *
  *
@@ -538,7 +537,7 @@ void RecordingHandler::UpdateRecordableTagDetectors()
 /******************************************************************************
  * @brief This method is used internally by the RecordingHandler to read and write the
  *      newest published detection-overlay frame from each TagDetector stored in the
- *      member variable vectors. Each read is a lock-free load of the detector's newest
+ *      member variable vectors. Each read is a non-blocking load of the detector's newest
  *      immutable snapshot and never blocks on the detector's loop.
  *
  *
@@ -662,7 +661,7 @@ void RecordingHandler::UpdateRecordableObjectDetectors()
 /******************************************************************************
  * @brief This method is used internally by the RecordingHandler to read and write the
  *      newest published detection-overlay frame from each ObjectDetector stored in the
- *      member variable vectors. Each read is a lock-free load of the detector's newest
+ *      member variable vectors. Each read is a non-blocking load of the detector's newest
  *      immutable snapshot and never blocks on the detector's loop.
  *
  *

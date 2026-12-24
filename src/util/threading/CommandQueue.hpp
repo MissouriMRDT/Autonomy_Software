@@ -31,6 +31,7 @@
 #include <exception>
 #include <functional>
 #include <future>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <type_traits>
@@ -121,8 +122,8 @@ class CommandQueue
          *                  running (or starting) and will drain the queue. If unset,
          *                  the drainer is assumed to be live.
          *
-         * @note The predicate is invoked without the queue lock held, so it may safely
-         *      read the owner's thread state.
+         * @note The predicate may be invoked with the queue lock held, so it must not call
+         *      back into this queue. Reading the owner's thread state is fine.
          *
          * @author clayjay3 (claytonraycowen@gmail.com)
          * @date 2026-07-24
@@ -314,10 +315,11 @@ class CommandQueue
          * @return std::future<R> - A ready future holding the result, the command's
          *                  exception, or a cancellation error. Never returns unsatisfied.
          *
-         * @note This withdraws only ITS OWN command when it gives up. It used to call
-         *      CancelPending(), which discards every queued command from every caller - so
-         *      one impatient waiter during a transient stop (a camera reboot's Join/Start
-         *      window, say) destroyed work that would have run correctly a moment later.
+         * @note This withdraws only its own command when it gives up. Commands queued by
+         *      other callers are left alone.
+         *
+         * @warning Never call this from the owning thread. It would wait for a DrainAll() that
+         *      only the owning thread can make.
          *
          * @author clayjay3 (claytonraycowen@gmail.com)
          * @date 2026-07-24
@@ -354,9 +356,9 @@ class CommandQueue
          * @return false - It was not queued: either already taken by a DrainAll() batch,
          *                  already cancelled, or never enqueued at all.
          *
-         * @note A command already swept into a DrainAll() batch cannot be withdrawn. If the
-         *      drainer then dies mid-batch its promise would be stranded, so DrainAll()
-         *      cancels whatever it did not manage to execute.
+         * @note A command already swept into a DrainAll() batch cannot be withdrawn.
+         *      DrainAll() always runs its whole batch, so that command's future is still
+         *      satisfied.
          *
          * @author clayjay3 (claytonraycowen@gmail.com)
          * @date 2026-09-07

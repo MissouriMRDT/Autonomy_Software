@@ -363,14 +363,8 @@ bool TagDetector::LoadLatestCameraFrames()
             m_ullSkippedFrameCount.fetch_add(1, std::memory_order_relaxed);
             return false;
         }
-        // Skip the pass entirely if the camera has not published a new frame.
+        // Store which frame this is.
         ullFrameSequence = pFrameSnapshot->ullSequence;
-        if (ullFrameSequence == m_ullLastProcessedFrameSequence)
-        {
-            // Count the skip so the short circuit can be verified, then bail out.
-            m_ullSkippedFrameCount.fetch_add(1, std::memory_order_relaxed);
-            return false;
-        }
         // Hold the immutable snapshot rather than deep copying it, and point the working Mat
         // at its buffer. Read only: see the note on the ZED CPU path above.
         m_pFrameSnapshot = pFrameSnapshot;
@@ -485,9 +479,8 @@ void TagDetector::ThreadedContinuousCode()
         // Register demand for the camera data we consume (once, on the first iteration).
         this->EnsureCameraReaders();
 
-        // Load the newest published camera snapshots. This is a lock-free read that never blocks
-        // on the camera's loop. Returns false when there is nothing new to process, in which case
-        // we skip this entire detection pass rather than redoing work on an identical frame.
+        // Wait briefly for camera data this detector has not processed yet. Returns false if nothing
+        // usable arrived, in which case we skip this pass rather than redoing work on an identical frame.
         if (!this->LoadLatestCameraFrames())
         {
             // Nothing new from the camera; skip this pass.
@@ -531,7 +524,7 @@ void TagDetector::ThreadedContinuousCode()
         {
             // Atomically load the model shared_ptr into a local so a concurrent InitTorchDetection()
             // swap can't invalidate it mid-inference (the local keeps the old model alive).
-            std::shared_ptr<yolomodel::pytorch::PyTorchInterpreter> pTorchDetector = std::atomic_load_explicit(&m_pTorchDetector, std::memory_order_acquire);
+            std::shared_ptr<yolomodel::pytorch::PyTorchInterpreter> pTorchDetector = m_pTorchDetector.load(std::memory_order_acquire);
             if (pTorchDetector != nullptr)
             {
                 // Detect tags in the image.
@@ -586,7 +579,7 @@ void TagDetector::ThreadedContinuousCode()
         // Detected aruco tags. Published unconditionally rather than gated on demand: the tags are
         // already computed by the pass above, so publishing costs only a small vector copy, and
         // consumers reached through free functions (statemachine::LoadDetectedTags) have nowhere
-        // natural to hold a Subscription.
+        // natural to hold a Reader.
         {
             // Copy the tags, then deep-copy each shared bounding box so the published snapshot is
             // truly immutable (ArucoTag::operator= only shallow-copies pBoundingBox, which the
@@ -634,7 +627,7 @@ bool TagDetector::InitTorchDetection(const std::string& szModelPath, yolomodel::
     if (pNewDetector->IsReadyForInference())
     {
         // Atomically publish the ready model so the producer thread sees it without a race.
-        std::atomic_store_explicit(&m_pTorchDetector, pNewDetector, std::memory_order_release);
+        m_pTorchDetector.store(pNewDetector, std::memory_order_release);
         // Update member variable.
         m_bTorchInitialized = true;
         // Return status.

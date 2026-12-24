@@ -465,7 +465,7 @@ void ZEDCam::LogSnapshotPoolDiagnostics()
  * @brief Retrieve every data type that currently has a subscriber, deep copy each
  *      into a pooled snapshot, and publish it. Runs only on the owning thread after
  *      a successful grab. Nothing is retrieved for a type with no subscribers, and
- *      no aliasing view of an SDK buffer is ever published (fixes B1).
+ *      no aliasing view of an SDK buffer is ever published.
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
  * @date 2026-07-24
@@ -485,15 +485,16 @@ void ZEDCam::RetrieveAndPublishData()
         // when it ever breaks it should break loudly instead of producing a silent black feed.
         if (bInactiveWanted)
         {
-            // Submit logger message.
-            LOG_ERROR(logging::g_qSharedLogger,
-                      "Stereo camera {} ({}) has a consumer subscribed to the {} channel in {} memory, but this camera publishes {} memory. That consumer will "
-                      "never receive data. Check that the detector and the camera were built from the same USE_GPU_MAT constant.",
-                      m_szCameraModelCached,
-                      m_unCameraSerialNumber,
-                      szChannelName,
-                      (m_slMemoryType == sl::MEM::CPU) ? "GPU" : "CPU",
-                      (m_slMemoryType == sl::MEM::CPU) ? "CPU" : "GPU");
+            // Submit logger message. Rate limited, because this is checked on every frame.
+            LOG_ERROR_LIMIT(std::chrono::seconds(5),
+                            logging::g_qSharedLogger,
+                            "Stereo camera {} ({}) has a consumer subscribed to the {} channel in {} memory, but this camera publishes {} memory. That consumer will "
+                            "never receive data. Check that the detector and the camera were built from the same USE_GPU_MAT constant.",
+                            m_szCameraModelCached,
+                            m_unCameraSerialNumber,
+                            szChannelName,
+                            (m_slMemoryType == sl::MEM::CPU) ? "GPU" : "CPU",
+                            (m_slMemoryType == sl::MEM::CPU) ? "CPU" : "GPU");
         }
 
         // Report demand on the channel this camera actually serves.
@@ -797,7 +798,7 @@ void ZEDCam::RetrieveAndPublishData()
 /******************************************************************************
  * @brief Build the frequently-polled camera status and publish it once per
  *      iteration. Runs on the owning thread, so the status accessors become
- *      lock-free reads of the newest snapshot.
+ *      non-blocking reads of the newest snapshot.
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
  * @date 2026-07-24
@@ -814,7 +815,7 @@ void ZEDCam::PublishStatus()
         stStatus.bPositionalTrackingEnabled = m_slCamera.isPositionalTrackingEnabled() && stStatus.stPositionalTrackingStatus.odometry_status == sl::ODOMETRY_STATUS::OK;
         stStatus.bObjectDetectionEnabled    = m_slCamera.isObjectDetectionEnabled();
         stStatus.eSpatialMappingState       = m_slCamera.getSpatialMappingState();
-        // Carry the cached model string so GetCameraModel() is a lock-free snapshot read.
+        // Carry the cached model string so GetCameraModel() is a non-blocking snapshot read.
         stStatus.szCameraModel = m_szCameraModelCached;
     }
 
@@ -828,8 +829,8 @@ void ZEDCam::PublishStatus()
  * @brief Advance any in-flight asynchronous spatial-map extraction. The
  *      ExtractSpatialMapAsync() command kicks off an SDK request and stores a
  *      promise; this method, called each iteration on the owning thread, polls the
- *      SDK for completion and fulfills the promise. Keeping the poll on the owning
- *      thread fixes the old unlocked std::async race.
+ *      SDK for completion and fulfills the promise, so the SDK is only ever touched by
+ *      one thread.
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
  * @date 2026-07-24
@@ -986,7 +987,7 @@ sl::ERROR_CODE ZEDCam::ImplTrackCustomBoxObjects(const std::vector<sl::CustomBox
     // Give the custom box data to the zed api.
     sl::ERROR_CODE slReturnCode = m_slCamera.ingestCustomBoxObjects(vCustomBoxData);
 
-    // Check if ingestion FAILED (the old code had this success check inverted).
+    // Check if ingestion failed.
     if (slReturnCode != sl::ERROR_CODE::SUCCESS)
     {
         // Submit logger message.
@@ -1131,7 +1132,7 @@ void ZEDCam::ImplDisablePositionalTracking()
  * @bug The ZEDSDK currently cannot handle resetting the positional pose with large translational (dX, dY, dZ) values without breaking positional
  *      tracking. This is because the values are floats and not doubles. To fix this I (claytonraycowen@gmail.com), have decided to just handle the translation offsets
  *      internally. So when SetPositionalPose() is called is assigns the dX, dY, and dZ values to private member variables of this class, then the offsets are added the
- *      the pose in the PooledLinearCode() under the pose requests section. If StereoLabs fixes this in the future, I will go back to using the sl::Translation to reset
+ *      the pose in RetrieveAndPublishData(). If StereoLabs fixes this in the future, I will go back to using the sl::Translation to reset
  *      positional tracking.
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
@@ -1146,6 +1147,13 @@ void ZEDCam::SetPositionalPose(const double dX, const double dY, const double dZ
 
 /******************************************************************************
  * @brief Owning-thread implementation of SetPositionalPose().
+ *
+ * @param dX - The new X position of the camera in ZED_MEASURE_UNITS.
+ * @param dY - The new Y position of the camera in ZED_MEASURE_UNITS.
+ * @param dZ - The new Z position of the camera in ZED_MEASURE_UNITS.
+ * @param dXO - The new tilt of the camera around the X axis in degrees.
+ * @param dYO - The new tilt of the camera around the Y axis in degrees.
+ * @param dZO - The new tilt of the camera around the Z axis in degrees.
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
  * @date 2026-07-24
@@ -1356,7 +1364,7 @@ void ZEDCam::ImplDisableObjectDetection()
  ******************************************************************************/
 bool ZEDCam::GetCameraIsOpen()
 {
-    // Lock-free read of the newest published status snapshot.
+    // Non-blocking read of the newest published status snapshot.
     pubsub::SharedSnapshot<CameraStatus> pStatus = m_pubStatus.PeekLatest();
     return this->GetThreadState() == AutonomyThreadState::eRunning && pStatus != nullptr && pStatus->tData.bCameraIsOpen;
 }
@@ -1387,7 +1395,7 @@ bool ZEDCam::GetUsingGPUMem() const
  ******************************************************************************/
 std::string ZEDCam::GetCameraModel()
 {
-    // Lock-free read of the newest published status snapshot; the model travels inside it.
+    // Non-blocking read of the newest published status snapshot; the model travels inside it.
     pubsub::SharedSnapshot<CameraStatus> pStatus = m_pubStatus.PeekLatest();
     return (pStatus != nullptr) ? pStatus->tData.szCameraModel : std::string("NOT_OPENED");
 }
@@ -1418,7 +1426,7 @@ unsigned int ZEDCam::GetCameraSerial()
  ******************************************************************************/
 bool ZEDCam::GetPositionalTrackingEnabled()
 {
-    // Lock-free read of the newest published status snapshot.
+    // Non-blocking read of the newest published status snapshot.
     pubsub::SharedSnapshot<CameraStatus> pStatus = m_pubStatus.PeekLatest();
     return pStatus != nullptr && pStatus->tData.bPositionalTrackingEnabled;
 }
@@ -1434,7 +1442,7 @@ bool ZEDCam::GetPositionalTrackingEnabled()
  ******************************************************************************/
 sl::PositionalTrackingStatus ZEDCam::GetPositionalTrackingState()
 {
-    // Lock-free read of the newest published status snapshot.
+    // Non-blocking read of the newest published status snapshot.
     pubsub::SharedSnapshot<CameraStatus> pStatus = m_pubStatus.PeekLatest();
     return (pStatus != nullptr) ? pStatus->tData.stPositionalTrackingStatus : sl::PositionalTrackingStatus();
 }
@@ -1449,7 +1457,7 @@ sl::PositionalTrackingStatus ZEDCam::GetPositionalTrackingState()
  ******************************************************************************/
 sl::SPATIAL_MAPPING_STATE ZEDCam::GetSpatialMappingState()
 {
-    // Lock-free read of the newest published status snapshot.
+    // Non-blocking read of the newest published status snapshot.
     pubsub::SharedSnapshot<CameraStatus> pStatus = m_pubStatus.PeekLatest();
     return (pStatus != nullptr) ? pStatus->tData.eSpatialMappingState : sl::SPATIAL_MAPPING_STATE::NOT_ENABLED;
 }
@@ -1471,7 +1479,7 @@ sl::SPATIAL_MAPPING_STATE ZEDCam::ExtractSpatialMapAsync(std::future<sl::Mesh>& 
 {
     // Create a promise for the mesh and hand its future to the caller now. The producer loop
     // (PollPendingSpatialMap) fulfills it once the SDK finishes, so all SDK access stays on the
-    // owning thread instead of the old unlocked std::async lambda.
+    // owning thread.
     std::shared_ptr<std::promise<sl::Mesh>> pMeshPromise = std::make_shared<std::promise<sl::Mesh>>();
     fuMeshFuture                                         = pMeshPromise->get_future();
 
@@ -1539,7 +1547,7 @@ sl::SPATIAL_MAPPING_STATE ZEDCam::ExtractSpatialMapAsync(std::future<sl::Mesh>& 
  ******************************************************************************/
 bool ZEDCam::GetObjectDetectionEnabled()
 {
-    // Lock-free read of the newest published status snapshot.
+    // Non-blocking read of the newest published status snapshot.
     pubsub::SharedSnapshot<CameraStatus> pStatus = m_pubStatus.PeekLatest();
     return pStatus != nullptr && pStatus->tData.bObjectDetectionEnabled;
 }

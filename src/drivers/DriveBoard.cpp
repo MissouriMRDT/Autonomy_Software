@@ -302,7 +302,7 @@ float DriveBoard::VariableDriveEffort()
     // lifetime of the DriveBoard.
     std::call_once(m_ocSensorReaderOnce, [this, &pMainCamera]() { m_rdMainCamSensors = pMainCamera->GetSensorsReader(); });
 
-    // Load the newest published sensor snapshot once into a local. Lock free and non-blocking;
+    // Load the newest published sensor snapshot once into a local. Non-blocking;
     // null until the camera has published its first sensor snapshot.
     pubsub::SharedSnapshot<sl::SensorsData> pSensorSnapshot = m_rdMainCamSensors.Get();
     if (pSensorSnapshot != nullptr)

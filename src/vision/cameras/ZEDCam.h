@@ -112,8 +112,7 @@ class ZEDCam : public ZEDCamera
         std::string m_szCameraModelCached;
 
         // Counts producer iterations so snapshot-pool diagnostics can be logged on a fixed
-        // iteration interval. Deliberately NOT a wall-clock modulus: the old queue-toggle reset
-        // used one of those and could fire zero times or many times depending on timing.
+        // iteration interval. Doubles as the published source sequence.
         unsigned long long m_ullIterationCounter = 0;
 
         // Track if we should turn on features during camera replug.
@@ -138,7 +137,7 @@ class ZEDCam : public ZEDCamera
 
         // Pending async spatial-map extraction. Set by the ExtractSpatialMapAsync command
         // and completed by the producer loop polling the SDK, so all SDK access stays on
-        // the owning thread (fixes the old unlocked std::async race).
+        // the owning thread.
         std::shared_ptr<std::promise<sl::Mesh>> m_pPendingSpatialMapPromise;
 
         /////////////////////////////////////////

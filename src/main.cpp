@@ -348,8 +348,8 @@ int main()
                     }
                     else if (chTerminalInput == 's' || chTerminalInput == 'S')
                     {
-                        // Load the newest published sensor snapshot once into a local. Lock free and
-                        // non-blocking; null until the camera has published its first snapshot.
+                        // Load the newest published sensor snapshot once into a local. Non-blocking,
+                        // and null until the camera has published its first snapshot.
                         pubsub::SharedSnapshot<sl::SensorsData> pSensorSnapshot = rdMainCamSensors.Get();
 
                         // Only print if the camera has actually published sensor data.
