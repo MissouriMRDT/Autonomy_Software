@@ -27,13 +27,17 @@ namespace statemachine::v2
 
     PerceptionServiceAdapter::~PerceptionServiceAdapter()
     {
-        // Wait briefly for any in-flight heap-backed requests so worker threads cannot touch freed buffers.
+        // Wait for any in-flight heap-backed requests so worker threads cannot touch freed buffers.
         for (TagSnapshotSlot* pSlot : {&m_stFrontSlot, &m_stRearSlot})
         {
             std::lock_guard<std::mutex> lk(pSlot->mu);
-            if (pSlot->fuPending.valid())
+            if (pSlot->fuPending.valid() && pSlot->fuPending.wait_for(std::chrono::milliseconds(500)) != std::future_status::ready)
             {
-                (void) pSlot->fuPending.wait_for(std::chrono::milliseconds(50));
+                // shortcut: DataFetchContainer holds a raw T* without ownership; keep pPendingBuf alive rather than UAF until Request* accepts shared_ptr.
+                if (pSlot->pPendingBuf != nullptr)
+                {
+                    (void) new std::shared_ptr<std::vector<tagdetectutils::ArucoTag>>(std::move(pSlot->pPendingBuf));
+                }
             }
         }
     }

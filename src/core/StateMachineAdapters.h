@@ -33,7 +33,7 @@ namespace statemachine::v2
     // Planned Autonomy / Astronaut RIM RoveComm packet IDs (formal manifest PR lives in RoveComm_Base).
     namespace sm_packets
     {
-        constexpr uint16_t CMD_RESTART_AUTONOMY      = 11013;
+        constexpr uint16_t CMD_RESTART_AUTONOMY      = 11015;
         constexpr uint16_t CMD_INJECT_STATE          = 11020;
         constexpr uint16_t CMD_INJECT_ASTRO_SUBSTATE = 11021;
         constexpr uint16_t TELEM_ASTRONAUT_SUBSTATE  = 11106;

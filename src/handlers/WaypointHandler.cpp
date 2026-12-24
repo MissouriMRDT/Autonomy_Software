@@ -275,17 +275,10 @@ void WaypointHandler::AddObstacle(const geoops::UTMCoordinate& stLocation, const
  ******************************************************************************/
 void WaypointHandler::DeleteWaypoint(const long unsigned int nIndex)
 {
-    // Acquire a read lock on the waypoint vector.
-    std::shared_lock<std::shared_mutex> lkWaypointListLock(m_muWaypointsMutex);
-    // Check if the vector has at least one waypoint.
+    // Acquire a write lock directly to avoid TOCTOU between bounds check and erase.
+    std::unique_lock<std::shared_mutex> lkWaypointListLock(m_muWaypointsMutex);
     if (nIndex < m_vWaypointList.size())
     {
-        // Release read lock.
-        lkWaypointListLock.unlock();
-
-        // Acquire a write lock on the waypoint vector.
-        std::unique_lock<std::shared_mutex> lkWaypointListLock(m_muWaypointsMutex);
-        // Delete the geoops::Waypoint at the index.
         m_vWaypointList.erase(m_vWaypointList.begin() + nIndex);
     }
     else
@@ -382,17 +375,10 @@ bool WaypointHandler::DeletePath(const std::string& szPathName)
  ******************************************************************************/
 void WaypointHandler::DeleteObstacle(const long unsigned int nIndex)
 {
-    // Acquire a read lock on the waypoint vector.
-    std::shared_lock<std::shared_mutex> lkObjectListLock(m_muObstaclesMutex);
-    // Check if the vector has at least one waypoint.
+    // Acquire a write lock directly to avoid TOCTOU between bounds check and erase.
+    std::unique_lock<std::shared_mutex> lkObjectListLock(m_muObstaclesMutex);
     if (nIndex < m_vPermanentObstacles.size())
     {
-        // Release read lock.
-        lkObjectListLock.unlock();
-
-        // Acquire a write lock on the obstacle vector.
-        std::unique_lock<std::shared_mutex> lkObjectListLock(m_muObstaclesMutex);
-        // Delete the geoops::Waypoint at the index.
         m_vPermanentObstacles.erase(m_vPermanentObstacles.begin() + nIndex);
     }
     else
@@ -516,20 +502,13 @@ void WaypointHandler::ClearObstacles()
  ******************************************************************************/
 geoops::Waypoint WaypointHandler::PopNextWaypoint()
 {
-    // Acquire a read lock on the waypoint vector.
-    std::shared_lock<std::shared_mutex> lkWaypointListLock(m_muWaypointsMutex);
-    // Check if the vector has at least one waypoint.
+    // Acquire a write lock directly to avoid TOCTOU between empty check and erase.
+    std::unique_lock<std::shared_mutex> lkWaypointListLock(m_muWaypointsMutex);
     if (!m_vWaypointList.empty())
     {
-        // Release read lock.
-        lkWaypointListLock.unlock();
-
-        // Acquire a write lock on the waypoint vector.
-        std::unique_lock<std::shared_mutex> lkWaypointListLock(m_muWaypointsMutex);
         // Pop a waypoint from the front of the waypoint list and store it.
         geoops::Waypoint stWaypoint = m_vWaypointList[0];
         m_vWaypointList.erase(m_vWaypointList.begin());
-        // Unlock shared mutex.
         lkWaypointListLock.unlock();
 
         // Return a copy of the waypoint.

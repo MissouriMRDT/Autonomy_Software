@@ -255,9 +255,13 @@ StateMachineHandler::~StateMachineHandler()
         this->StopStateMachine();
     }
     std::lock_guard<std::mutex> lkImu(m_stImuSlot.mu);
-    if (m_stImuSlot.fuPending.valid())
+    if (m_stImuSlot.fuPending.valid() && m_stImuSlot.fuPending.wait_for(std::chrono::milliseconds(500)) != std::future_status::ready)
     {
-        (void) m_stImuSlot.fuPending.wait_for(std::chrono::milliseconds(50));
+        // shortcut: DataFetchContainer holds a raw T* without ownership; keep pBuf alive rather than UAF until RequestSensorsCopy accepts shared_ptr.
+        if (m_stImuSlot.pBuf != nullptr)
+        {
+            (void) new std::shared_ptr<sl::SensorsData>(std::move(m_stImuSlot.pBuf));
+        }
     }
 }
 
