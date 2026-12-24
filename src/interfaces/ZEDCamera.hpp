@@ -16,6 +16,7 @@
 #include "Camera.hpp"
 
 /// \cond
+#include <memory>
 #include <sl/Camera.hpp>
 #include <sl/Fusion.hpp>
 
@@ -351,6 +352,15 @@ class ZEDCamera : public Camera<cv::Mat>
             // Submit logger message.
             LOG_ERROR(logging::g_qSharedLogger, "ZEDCamera::RequestSensorsCopy(sl::SensorsData& slSensorsData) not implemented.");
 
+            return pmPromise.get_future();
+        }
+
+        virtual std::future<bool> RequestSensorsCopy(std::shared_ptr<sl::SensorsData> pSensorsData)
+        {
+            (void) pSensorsData;
+            std::promise<bool> pmPromise;
+            pmPromise.set_value(false);
+            LOG_ERROR(logging::g_qSharedLogger, "ZEDCamera::RequestSensorsCopy(std::shared_ptr<sl::SensorsData>) not implemented.");
             return pmPromise.get_future();
         }
 

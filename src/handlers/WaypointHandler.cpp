@@ -39,8 +39,7 @@ WaypointHandler::WaypointHandler()
             network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::ADDOBJECTLEG>([this](const auto& stPacket) { AddObjectLegCallback(stPacket); }));
         m_vRoveCommCallbacks.push_back(
             network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::ADDOBSTACLE>([this](const auto& stPacket) { AddObstacleCallback(stPacket); }));
-        m_vRoveCommCallbacks.push_back(
-            network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::CLEARWAYPOINTS>([this](const auto& stPacket) { ClearWaypointsCallback(stPacket); }));
+        // CLEARWAYPOINTS is routed through StateMachineHandler so it only clears while the engine is in eIdle.
         m_vRoveCommCallbacks.push_back(
             network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::CLEAROBSTACLES>([this](const auto& stPacket) { ClearObstaclesCallback(stPacket); }));
     }

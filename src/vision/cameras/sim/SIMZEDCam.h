@@ -54,6 +54,7 @@ class SIMZEDCam : public ZEDCamera
         std::future<bool> RequestPointCloudCopy(cv::Mat& cvPointCloud);
         std::future<bool> RequestPositionalPoseCopy(Pose& stPose) override;
         std::future<bool> RequestSensorsCopy(sl::SensorsData& slSensorsData) override;
+        std::future<bool> RequestSensorsCopy(std::shared_ptr<sl::SensorsData> pSensorsData) override;
         sl::ERROR_CODE ResetPositionalTracking() override;
         sl::ERROR_CODE RebootCamera() override;
 

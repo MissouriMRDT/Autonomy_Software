@@ -203,7 +203,7 @@ StateMachineHandler::StateMachineHandler() :
             if (!m_stImuSlot.fuPending.valid())
             {
                 m_stImuSlot.pBuf      = std::make_shared<sl::SensorsData>();
-                m_stImuSlot.fuPending = m_pMainCam->RequestSensorsCopy(*m_stImuSlot.pBuf);
+                m_stImuSlot.fuPending = m_pMainCam->RequestSensorsCopy(m_stImuSlot.pBuf);
             }
             m_stImuSlot.stLatest.bZedOpen = true;
             return m_stImuSlot.stLatest;
@@ -253,15 +253,6 @@ StateMachineHandler::~StateMachineHandler()
     if (eThreadState == AutonomyThreadState::eRunning || eThreadState == AutonomyThreadState::eStarting || eThreadState == AutonomyThreadState::eStopping)
     {
         this->StopStateMachine();
-    }
-    std::lock_guard<std::mutex> lkImu(m_stImuSlot.mu);
-    if (m_stImuSlot.fuPending.valid() && m_stImuSlot.fuPending.wait_for(std::chrono::milliseconds(500)) != std::future_status::ready)
-    {
-        // shortcut: DataFetchContainer holds a raw T* without ownership; keep pBuf alive rather than UAF until RequestSensorsCopy accepts shared_ptr.
-        if (m_stImuSlot.pBuf != nullptr)
-        {
-            (void) new std::shared_ptr<sl::SensorsData>(std::move(m_stImuSlot.pBuf));
-        }
     }
 }
 

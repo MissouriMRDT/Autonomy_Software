@@ -1246,6 +1246,28 @@ std::future<bool> ZEDCam::RequestSensorsCopy(sl::SensorsData& slSensorsData)
     return stContainer.pCopiedDataStatus->get_future();
 }
 
+std::future<bool> ZEDCam::RequestSensorsCopy(std::shared_ptr<sl::SensorsData> pSensorsData)
+{
+    if (!pSensorsData)
+    {
+        std::promise<bool> pmPromise;
+        pmPromise.set_value(false);
+        return pmPromise.get_future();
+    }
+
+    containers::DataFetchContainer<sl::SensorsData> stContainer(std::move(pSensorsData));
+    std::unique_lock<std::shared_mutex> lkSchedulers(m_muPoolScheduleMutex);
+    m_qSensorsCopySchedule.push(stContainer);
+    lkSchedulers.unlock();
+
+    if (!m_bSensorsQueued.load(ATOMIC_MEMORY_ORDER_METHOD))
+    {
+        m_bSensorsQueued.store(true, ATOMIC_MEMORY_ORDER_METHOD);
+    }
+
+    return stContainer.pCopiedDataStatus->get_future();
+}
+
 /******************************************************************************
  * @brief Requests a current copy of the tracked objects from the camera.
  *      Puts a pointer to a vector containing sl::ObjectData into a queue so a copy of a frame from the camera can be written to it.

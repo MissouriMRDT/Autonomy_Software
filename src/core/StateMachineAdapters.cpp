@@ -25,22 +25,7 @@ namespace statemachine::v2
         m_pTagHandler(pTagHandler), m_pCameraHandler(pCameraHandler)
     {}
 
-    PerceptionServiceAdapter::~PerceptionServiceAdapter()
-    {
-        // Wait for any in-flight heap-backed requests so worker threads cannot touch freed buffers.
-        for (TagSnapshotSlot* pSlot : {&m_stFrontSlot, &m_stRearSlot})
-        {
-            std::lock_guard<std::mutex> lk(pSlot->mu);
-            if (pSlot->fuPending.valid() && pSlot->fuPending.wait_for(std::chrono::milliseconds(500)) != std::future_status::ready)
-            {
-                // shortcut: DataFetchContainer holds a raw T* without ownership; keep pPendingBuf alive rather than UAF until Request* accepts shared_ptr.
-                if (pSlot->pPendingBuf != nullptr)
-                {
-                    (void) new std::shared_ptr<std::vector<tagdetectutils::ArucoTag>>(std::move(pSlot->pPendingBuf));
-                }
-            }
-        }
-    }
+    PerceptionServiceAdapter::~PerceptionServiceAdapter() = default;
 
     std::string PerceptionServiceAdapter::SanitizeOverlayTag(const std::string& szTag)
     {
@@ -115,7 +100,7 @@ namespace statemachine::v2
             if (!rSlot.fuPending.valid())
             {
                 rSlot.pPendingBuf = std::make_shared<std::vector<tagdetectutils::ArucoTag>>();
-                rSlot.fuPending   = pDetector->RequestDetectedArucoTags(*rSlot.pPendingBuf);
+                rSlot.fuPending   = pDetector->RequestDetectedArucoTags(rSlot.pPendingBuf);
             }
             vTags       = rSlot.vLatest;
             ullFrameSeq = rSlot.ullFrameSeq;
