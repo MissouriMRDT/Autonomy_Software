@@ -87,7 +87,7 @@ SIMZEDCam::SIMZEDCam(const std::string szCameraPath,
     m_szFullStreamName                 = szFullStreamName;
     m_nNumFrameRetrievalThreads        = nNumFrameRetrievalThreads;
     m_bCameraPositionalTrackingEnabled = false;
-    // Initialize pose offsets to zero (previously left uninitialized).
+    // Initialize pose offsets to zero.
     m_dPoseOffsetX  = 0.0;
     m_dPoseOffsetY  = 0.0;
     m_dPoseOffsetZ  = 0.0;
@@ -135,6 +135,10 @@ SIMZEDCam::SIMZEDCam(const std::string szCameraPath,
     // (notably GetCameraModel(), which other components read while being constructed) would see a
     // null snapshot and report defaults until the producer's first iteration.
     this->PublishStatus();
+
+    // The streams built above are still connecting. Give them a full interval before the producer
+    // thread decides they failed and rebuilds them.
+    m_tmReconnectTimer.Restart();
 }
 
 /******************************************************************************
@@ -539,7 +543,7 @@ bool SIMZEDCam::GetStreamsAreConnected() const
 
 /******************************************************************************
  * @brief Build and publish the SIM camera status snapshot so the status
- *      accessors are lock-free reads.
+ *      accessors are non-blocking reads.
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
  * @date 2026-07-24
@@ -626,6 +630,8 @@ sl::ERROR_CODE SIMZEDCam::RebootCamera()
 
     // Tear down and rebuild the streams now that no producer thread is touching them.
     this->ImplReconnectStreams();
+    // Give the new streams a full interval to connect before the producer thread retries.
+    m_tmReconnectTimer.Restart();
 
     // Restart the camera thread.
     this->Start();
@@ -650,19 +656,7 @@ sl::ERROR_CODE SIMZEDCam::RebootCamera()
  ******************************************************************************/
 void SIMZEDCam::ImplReconnectStreams()
 {
-    // Close the existing connections so their callbacks stop firing before we destroy them.
-    if (m_pRGBStream != nullptr)
-    {
-        // Shut down the RGB connection.
-        m_pRGBStream->CloseConnection();
-    }
-    if (m_pDepthImageStream != nullptr)
-    {
-        // Shut down the depth connection.
-        m_pDepthImageStream->CloseConnection();
-    }
-
-    // Destroy the camera stream objects.
+    // Destroy the camera stream objects. ~WebRTC closes its connections and stops the frame callbacks.
     m_pRGBStream.reset();
     m_pDepthImageStream.reset();
     // Reconstruct camera stream objects. Append proper camera path arguments to each URL camera path.
@@ -732,6 +726,13 @@ void SIMZEDCam::SetPositionalPose(const double dX, const double dY, const double
 /******************************************************************************
  * @brief Owning-thread implementation of SetPositionalPose().
  *
+ * @param dX - The new X position of the camera in ZED_MEASURE_UNITS.
+ * @param dY - The new Y position of the camera in ZED_MEASURE_UNITS.
+ * @param dZ - The new Z position of the camera in ZED_MEASURE_UNITS.
+ * @param dXO - The new tilt of the camera around the X axis in degrees.
+ * @param dYO - The new tilt of the camera around the Y axis in degrees.
+ * @param dZO - The new tilt of the camera around the Z axis in degrees.
+ *
  * @author clayjay3 (claytonraycowen@gmail.com)
  * @date 2026-07-24
  ******************************************************************************/
@@ -757,7 +758,7 @@ void SIMZEDCam::ImplSetPositionalPose(const double dX, const double dY, const do
  ******************************************************************************/
 bool SIMZEDCam::GetCameraIsOpen()
 {
-    // Lock-free read of the newest published status snapshot.
+    // Non-blocking read of the newest published status snapshot.
     pubsub::SharedSnapshot<CameraStatus> pStatus = m_pubStatus.PeekLatest();
     return pStatus != nullptr && pStatus->tData.bCameraIsOpen && this->GetThreadState() == AutonomyThreadState::eRunning;
 }
@@ -802,7 +803,7 @@ std::string SIMZEDCam::GetCameraModel()
  ******************************************************************************/
 bool SIMZEDCam::GetPositionalTrackingEnabled()
 {
-    // Lock-free read of the newest published status snapshot.
+    // Non-blocking read of the newest published status snapshot.
     pubsub::SharedSnapshot<CameraStatus> pStatus = m_pubStatus.PeekLatest();
     return pStatus != nullptr && pStatus->tData.bPositionalTrackingEnabled && this->GetThreadState() == AutonomyThreadState::eRunning;
 }

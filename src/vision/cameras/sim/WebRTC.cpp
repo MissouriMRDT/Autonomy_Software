@@ -134,12 +134,8 @@ void WebRTC::CloseConnection()
         m_pWebSocket->close();
     }
 
-    // Wait for all connections to close, but never indefinitely. A peer that negotiated only
-    // partially (for example a signalling server that accepted the websocket but never completed
-    // the WebRTC handshake) can leave a track or data channel that never reports isClosed(), and
-    // an unbounded wait here hangs process shutdown forever. Bound it with a deadline instead: the
-    // loop still exits immediately in the normal case, and a stuck peer costs one bounded delay
-    // and a warning rather than a hung program.
+    // Wait for all connections to close, but never indefinitely. A peer that never finished the
+    // WebRTC handshake can leave a track or data channel that never reports isClosed().
     const std::chrono::steady_clock::time_point tmCloseDeadline = std::chrono::steady_clock::now() + constants::SIM_STREAM_CLOSE_TIMEOUT;
     while ((m_pVideoTrack1 && !m_pVideoTrack1->isClosed()) || (m_pDataChannel && !m_pDataChannel->isClosed()) || (m_pWebSocket && !m_pWebSocket->isClosed()))
     {

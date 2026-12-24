@@ -85,13 +85,6 @@ class SIMZEDCam : public ZEDCamera
         bool GetStreamsAreConnected() const;    // Single source of truth for "is this camera open".
         void ImplReconnectStreams();            // Rebuild the WebRTC stream objects. Safe on the producer thread.
 
-        // Reconnect pacing and edge-triggered connected/disconnected logging. The producer thread
-        // never stops itself when the simulator is unreachable; it idles, retries on this
-        // monotonic timer, and logs only when the connection state actually changes.
-        unsigned long long m_ullIterationCounter = 0;    // Advanced once per loop; doubles as the published source sequence.
-        threadutils::RetryTimer m_tmReconnectTimer{constants::SIM_STREAM_RECONNECT_RETRY_INTERVAL};
-        bool m_bLastKnownOpenState = true;
-
         // Owning-thread implementations of the foreign-thread control methods, run when the
         // producer drains the command queue.
         sl::ERROR_CODE ImplResetPositionalTracking();
@@ -118,6 +111,13 @@ class SIMZEDCam : public ZEDCamera
         std::string m_szCameraPath;
         std::atomic<bool> m_bCameraPositionalTrackingEnabled;
         std::string m_szFullStreamName;
+
+        // Reconnect pacing and edge-triggered connected/disconnected logging. The producer thread
+        // never stops itself when the simulator is unreachable; it idles, retries on this
+        // monotonic timer, and logs only when the connection state actually changes.
+        unsigned long long m_ullIterationCounter = 0;    // Advanced once per loop; doubles as the published source sequence.
+        threadutils::RetryTimer m_tmReconnectTimer{constants::SIM_STREAM_RECONNECT_RETRY_INTERVAL};
+        bool m_bLastKnownOpenState = true;
 
         // Simulated IMU Data from the SIM.
         sl::SensorsData m_stIMUData;

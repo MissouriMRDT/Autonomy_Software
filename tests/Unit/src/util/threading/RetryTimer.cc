@@ -34,9 +34,8 @@ TEST(RetryTimerTests, FirstCallFiresImmediately)
 }
 
 /******************************************************************************
- * @brief After firing once, Ready() must refuse until the interval has elapsed. This is
- *      the property the old wall-clock modulus could not guarantee, because its firing
- *      rate depended on the caller's loop period.
+ * @brief After firing once, Ready() must refuse until the interval has elapsed, no matter
+ *      how often it is polled.
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
  * @date 2026-07-26
@@ -136,6 +135,27 @@ TEST(RetryTimerTests, FireRateIsIndependentOfPollRate)
     // jitter, but the count must be nowhere near the millions of polls performed.
     EXPECT_GE(nFireCount, 4);
     EXPECT_LE(nFireCount, 12);
+}
+
+/******************************************************************************
+ * @brief Restart() must hold off even the first attempt for a full interval, so an operation
+ *      started elsewhere gets time to finish before it is retried.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-12-24
+ ******************************************************************************/
+TEST(RetryTimerTests, RestartDelaysFirstFire)
+{
+    // Create a timer with a short interval so the test stays fast.
+    threadutils::RetryTimer tmTimer(std::chrono::milliseconds(50));
+
+    // Restarting an unused timer must suppress the usual immediate first fire.
+    tmTimer.Restart();
+    EXPECT_FALSE(tmTimer.Ready());
+
+    // Once the interval has elapsed the timer fires as normal.
+    std::this_thread::sleep_for(std::chrono::milliseconds(70));
+    EXPECT_TRUE(tmTimer.Ready());
 }
 
 /******************************************************************************

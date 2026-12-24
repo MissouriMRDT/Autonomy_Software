@@ -2,18 +2,8 @@
  * @brief Defines and implements the RetryTimer class: a monotonic, single-thread
  *      rate limiter for retrying an operation that has failed.
  *
- *      This replaces the wall-clock modulus idiom the camera classes previously used
- *      to pace reconnect attempts:
- *
- *          int nSecondsSinceEpoch = ...;
- *          if (nSecondsSinceEpoch % 5 == 0 && !m_bAlreadyChecked) { retry(); m_bAlreadyChecked = true; }
- *          else if (nSecondsSinceEpoch % 5 != 0) { m_bAlreadyChecked = false; }
- *
- *      That idiom has three problems this class does not: it silently skips an entire
- *      retry window if no loop iteration happens to land inside the matching second,
- *      it fires at a rate that depends on the caller's loop period, and it reads the
- *      system clock, so an NTP step or manual clock change can stall or storm the
- *      retries. RetryTimer uses steady_clock and an explicit deadline instead.
+ *      It uses steady_clock and an explicit deadline, so the retry rate does not depend
+ *      on how fast the caller loops and is not affected by the system clock changing.
  *
  * @file RetryTimer.hpp
  * @author clayjay3 (claytonraycowen@gmail.com)
@@ -113,6 +103,21 @@ namespace threadutils
              * @date 2026-07-26
              ******************************************************************************/
             void Reset() { m_bArmed = false; }
+
+            /******************************************************************************
+             * @brief Start a full interval from now, so Ready() refuses until it has elapsed. Call
+             *      this right after starting the operation somewhere else, so that attempt gets
+             *      time to finish before the first retry.
+             *
+             * @author clayjay3 (claytonraycowen@gmail.com)
+             * @date 2026-12-24
+             ******************************************************************************/
+            void Restart()
+            {
+                // Arm the timer without allowing an attempt.
+                m_bArmed        = true;
+                m_tmNextAttempt = std::chrono::steady_clock::now() + m_tmInterval;
+            }
 
             /******************************************************************************
              * @brief Accessor for the configured retry interval.
