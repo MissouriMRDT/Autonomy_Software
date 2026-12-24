@@ -12,10 +12,13 @@
 #include "../../../TestingBase.hh"
 
 /// \cond
+#include "../../../../external/rovecomm/src/RoveComm/RoveCommManifest.h"
+#include "../../../../external/rovecomm/src/RoveComm/RoveCommUDP.h"
 #include <chrono>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <shared_mutex>
+#include <thread>
 
 /// \endcond
 
@@ -168,4 +171,66 @@ TEST_F(NavigationBoardTests, GetUTMDataReturnsCorrectData)
     EXPECT_EQ(stUTMData.dScale, 0.99974193500083242);
     EXPECT_EQ(stUTMData.eCoordinateAccuracyFixType, geoops::PositionFixType::eUNKNOWN);
     EXPECT_EQ(stUTMData.bIsDifferential, false);
+}
+
+/******************************************************************************
+ * @brief Verify Rev1 Drive::Telemetry GPSLATLONALT (6 doubles) and COMPASSHEADING callbacks.
+ *
+ * @author Targed (ltklionel@gmail.com)
+ * @date 2026-12-24
+ ******************************************************************************/
+TEST_F(NavigationBoardTests, Rev1GPSAndCompassLoopback)
+{
+    static_assert(manifest::Drive::Telemetry::GPSLATLONALT.DATA_ID == 6100);
+    static_assert(manifest::Drive::Telemetry::GPSLATLONALT.DATA_COUNT == 6);
+    static_assert(manifest::Drive::Telemetry::GPSLATLONALT.DATA_TYPE == manifest::DataTypes::DOUBLE_T);
+    static_assert(manifest::Drive::Telemetry::COMPASSHEADING.DATA_ID == 6101);
+    static_assert(manifest::Drive::Telemetry::COMPASSHEADING.DATA_COUNT == 1);
+    static_assert(manifest::Drive::Telemetry::COMPASSHEADING.DATA_TYPE == manifest::DataTypes::FLOAT_T);
+
+    struct RoveCommScopeGuard
+    {
+            NavigationBoardTests* pFixture;
+
+            explicit RoveCommScopeGuard(NavigationBoardTests* pSelf) : pFixture(pSelf) { pFixture->SetupRoveComm(); }
+
+            ~RoveCommScopeGuard() { pFixture->TeardownRoveComm(); }
+    };
+
+    const RoveCommScopeGuard stRoveCommGuard(this);
+    const manifest::AddressEntry stLoopback{127, 0, 0, 1};
+    {
+        NavigationBoard stNavBoard;
+
+        // Short/empty packets must be ignored safely without corrupting stored GPS/compass state.
+        const rovecomm::RoveCommPacket<double> stShortGPS{.unDataId = manifest::Drive::Telemetry::GPSLATLONALT.DATA_ID, .vData = {1.0, 2.0}};
+        const rovecomm::RoveCommPacket<float> stEmptyCompass{.unDataId = manifest::Drive::Telemetry::COMPASSHEADING.DATA_ID, .vData = {}};
+        ASSERT_GT(network::g_pRoveCommUDPNode->WriteTo(stShortGPS, stLoopback, manifest::General::ETHERNET_UDP_PORT), 0);
+        ASSERT_GT(network::g_pRoveCommUDPNode->WriteTo(stEmptyCompass, stLoopback, manifest::General::ETHERNET_UDP_PORT), 0);
+
+        // Send a 6-double Rev1 GPSLATLONALT packet and a COMPASSHEADING packet to localhost.
+        ASSERT_GT(network::g_pRoveCommUDPNode->WriteTo<manifest::Drive::Telemetry::GPSLATLONALT>({38.1234, -91.5678, 320.5, 1.25, 2.5, 0.75},
+                                                                                                 stLoopback,
+                                                                                                 manifest::General::ETHERNET_UDP_PORT),
+                  0);
+        ASSERT_GT(network::g_pRoveCommUDPNode->WriteTo<manifest::Drive::Telemetry::COMPASSHEADING>({142.5f}, stLoopback, manifest::General::ETHERNET_UDP_PORT), 0);
+
+        // Wait up to 1s for the UDP worker thread to process both packets.
+        const auto tmDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+        while (std::chrono::steady_clock::now() < tmDeadline && (stNavBoard.GetHeading() != 142.5 || stNavBoard.GetGPSData().d2DAccuracy < 0.0))
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+
+        const geoops::GPSCoordinate stGPS = stNavBoard.GetGPSData();
+        EXPECT_NEAR(stGPS.dLatitude, 38.1234, 0.001);
+        EXPECT_NEAR(stGPS.dLongitude, -91.5678, 0.001);
+        EXPECT_NEAR(stGPS.dAltitude, 320.5, 0.01);
+        EXPECT_NEAR(stGPS.d2DAccuracy, 1.25, 1e-6);
+        EXPECT_NEAR(stGPS.d3DAccuracy, 2.5, 1e-6);
+        EXPECT_EQ(stGPS.eCoordinateAccuracyFixType, geoops::PositionFixType::eUNKNOWN);
+        EXPECT_EQ(stGPS.bIsDifferential, false);
+        EXPECT_NEAR(stNavBoard.GetHeadingAccuracy(), 0.75, 1e-6);
+        EXPECT_NEAR(stNavBoard.GetHeading(), 142.5, 1e-4);
+    }
 }
