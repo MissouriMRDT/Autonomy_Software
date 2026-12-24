@@ -674,9 +674,9 @@ class AutonomyThread
 
         // BS::thread_pool requires the BS::tp::pause flag to enable pause/unpause
         BS::thread_pool<BS::tp::pause> m_thMainThread = BS::thread_pool<BS::tp::pause>(1);
-        // The user pool for RunPool()/RunDetachedPool(). Created on first use: most children never call either, and a pool
-        // built up front parked two idle OS threads per AutonomyThread for the life of the program. The owning pointer is
-        // only touched under m_muPoolCreationMutex; other threads read the atomic copy.
+        // The user pool for RunPool()/RunDetachedPool(). Created on first use, because most children never call either and
+        // the pool's threads would sit idle. The owning pointer is only touched under m_muPoolCreationMutex; other threads
+        // read the atomic copy.
         std::unique_ptr<BS::thread_pool<BS::tp::pause>> m_pPoolStorage;
         std::atomic<BS::thread_pool<BS::tp::pause>*> m_pPool{nullptr};
         std::mutex m_muPoolCreationMutex;
@@ -761,7 +761,7 @@ class AutonomyThread
             }
 
             // When the next iteration may start. It advances by exactly one period per iteration and the loop sleeps until
-            // it, so the rate does not drift by the loop's own overhead the way sleeping for (period - elapsed) did.
+            // it, so the loop's own overhead does not lower the rate.
             // steady_clock, because high_resolution_clock is the wall clock in libstdc++ and jumps when the time is set.
             std::chrono::steady_clock::time_point tmNextIteration = std::chrono::steady_clock::now();
 
