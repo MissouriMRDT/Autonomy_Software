@@ -432,7 +432,7 @@ jobs:
     needs: [ time-and-date ]
     runs-on: [ self-hosted, linux, ARM64 ]
     timeout-minutes: 1440
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && vars.ENABLE_ARM64_CI == 'true'
 
     # This outputs a variable for each package that is set to true if the package needs to be rebuilt. This is
     # used to determine if the docker images need to be rebuilt.
@@ -507,7 +507,7 @@ jobs:
       name: docker-packages
       url: https://github.com/MissouriMRDT/Autonomy_Packages
 
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && vars.ENABLE_ARM64_CI == 'true'
 
     # This strategy is used to run the job for each package that needs to be rebuilt. This allows multiple
     # packages to be rebuilt at the same time. The job will fail if any of the packages fail to build. But the
@@ -611,7 +611,7 @@ jobs:
       name: docker-packages
       url: https://github.com/MissouriMRDT/Autonomy_Packages
 
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && vars.ENABLE_ARM64_CI == 'true'
 
     steps:
       - name: Setup Action Environment
@@ -917,7 +917,7 @@ jobs:
       ]
     runs-on: [ self-hosted, linux, ARM64 ]
     timeout-minutes: 1440
-    if: ${{ always() && !failure() && !cancelled() }}
+    if: ${{ always() && !failure() && !cancelled() && vars.ENABLE_ARM64_CI == 'true' }}
 
     steps:
       - name: Setup Action Environment
