@@ -276,7 +276,7 @@ namespace pathplanners
 
             // Resource pointers and synchronization
             LiDARHandler* m_pLiDARHandler;    // Pointer to the LiDARHandler instance for fetching geospatial data point clouds.
-            std::mutex m_muPathGenMutex;      // Mutex to protect concurrent path planning operations.
+            mutable std::mutex m_muPathGenMutex;      // Mutex to protect concurrent path planning operations and the planner config/tile cache.
 
             // Costmap Grid positional state
             double m_dGridOriginEasting;         // Bottom-left UTM easting bound of the generated grid.
