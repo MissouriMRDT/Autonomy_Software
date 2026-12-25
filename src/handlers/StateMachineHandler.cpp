@@ -165,7 +165,9 @@ void StateMachineHandler::ChangeState(statemachine::States eNextState, const boo
     }
 
     // Send current state to all subscribers.
-    network::g_pRoveCommUDPNode->Write<manifest::Autonomy::Telemetry::CURRENTSTATE>({static_cast<uint8_t>(this->GetCurrentState())});
+    // The unique lock is already held here, so read the state directly rather than through GetCurrentState().
+    network::g_pRoveCommUDPNode->Write<manifest::Autonomy::Telemetry::CURRENTSTATE>(
+        {static_cast<uint8_t>(m_pCurrentState ? m_pCurrentState->GetState() : statemachine::States::eIdle)});
 }
 
 /******************************************************************************
@@ -254,10 +256,18 @@ void StateMachineHandler::ThreadedContinuousCode()
         states. And verify that the state machine is not exiting. This prevents
         the state machine from running after it has been stopped.
     */
-    if (!m_bSwitchingStates)
+    // Take a local copy under the read lock, then run it without the lock held so that
+    // a concurrent ChangeState() cannot destroy the state while it is running.
+    std::shared_ptr<statemachine::State> pState;
+    {
+        std::shared_lock<std::shared_mutex> lkRead(m_muStateMutex);
+        pState = m_pCurrentState;
+    }
+
+    if (!m_bSwitchingStates && pState != nullptr)
     {
         // Run the current state
-        m_pCurrentState->Run();
+        pState->Run();
     }
 }
 
@@ -347,7 +357,8 @@ void StateMachineHandler::ClearSavedState(statemachine::States eState)
  ******************************************************************************/
 statemachine::States StateMachineHandler::GetCurrentState() const
 {
-    return m_pCurrentState->GetState();
+    std::shared_lock<std::shared_mutex> lkRead(m_muStateMutex);
+    return m_pCurrentState ? m_pCurrentState->GetState() : statemachine::States::eIdle;
 }
 
 /******************************************************************************
@@ -360,6 +371,7 @@ statemachine::States StateMachineHandler::GetCurrentState() const
  ******************************************************************************/
 statemachine::States StateMachineHandler::GetPreviousState() const
 {
+    std::shared_lock<std::shared_mutex> lkRead(m_muStateMutex);
     // Check if the previous state exists and return it if it does otherwise return Idle
     return m_pPreviousState ? m_pPreviousState->GetState() : statemachine::States::eIdle;
 }
