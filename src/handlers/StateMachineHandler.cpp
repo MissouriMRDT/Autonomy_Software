@@ -407,7 +407,7 @@ geoops::RoverPose StateMachineHandler::SmartRetrieveRoverPose(bool bIMUHeading)
             }
 
             // Update fused heading.
-            dFusedHeading = numops::InputAngleModulus(dCurrentZEDHeading + m_dZEDHeadingOffset, 0.0, 360.0);
+            dFusedHeading = numops::InputAngleModulus(dCurrentZEDHeading + m_dZEDHeadingOffset.load(), 0.0, 360.0);
         }
     }
 
@@ -485,7 +485,7 @@ void StateMachineHandler::RealignZEDHeading(const double dNewActualHeading, cons
     dOffset = numops::InputAngleModulus(dOffset, 0.0, 360.0);
 
     // Normalize the signed offset to the range [-180, 180] so we report the smallest correction.
-    double dSignedOffset = numops::AngularDifference(m_dZEDHeadingOffset, dOffset);
+    double dSignedOffset = numops::AngularDifference(m_dZEDHeadingOffset.load(), dOffset);
     // Only print a notice when the correction exceeds the configured significant threshold.
     if (std::abs(dSignedOffset) >= constants::ZED_REALIGN_ROT_THRESH)
     {
@@ -494,7 +494,7 @@ void StateMachineHandler::RealignZEDHeading(const double dNewActualHeading, cons
                    dCurrentHeading,
                    dNewActualHeading,
                    dSignedOffset,
-                   m_dZEDHeadingOffset);
+                   m_dZEDHeadingOffset.load());
     }
 
     // Update zed offset.
