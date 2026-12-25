@@ -41,6 +41,8 @@ jobs:
         run: echo "branch=${GITHUB_HEAD_REF:-${GITHUB_REF#refs/heads/}}" >> $GITHUB_OUTPUT
 
       - name: Update Branch
+        env:
+          HEAD_REPO_URL: ${{ github.event.pull_request.head.repo.clone_url }}
         run: |
           set -euo pipefail
           cd /opt/Autonomy_Software/
@@ -48,9 +50,12 @@ jobs:
           branch=${{ steps.extract_branch.outputs.branch }}
           echo "Using branch: $branch"
 
-          git fetch --force origin "$branch"
-          git checkout -B "$branch" "origin/$branch"
-          git reset --hard "origin/$branch"
+          # Pull requests from forks: the branch exists only in the head repository.
+          # Push events have no head repository, so they keep fetching from origin.
+          src="${HEAD_REPO_URL:-origin}"
+          git fetch --force "$src" "$branch"
+          git checkout -B "$branch" FETCH_HEAD
+          git reset --hard FETCH_HEAD
 
           # Only allow these two submodules to ever be touched
           git config --local --unset-all submodule.active || true
