@@ -218,6 +218,8 @@ namespace pathplanners
             void FillGridHoles();
             int FindNearestValidCell(int nStartIndex) const;
             double EuclideanDistance(double dEasting1, double dNorthing1, double dEasting2, double dNorthing2) const;
+            void MinTravScoreCallback(const rovecomm::RoveCommPacket<float>& stPacket);
+            void BetaBiasCallback(const rovecomm::RoveCommPacket<float>& stPacket);
 
             /******************************************************************************
              * @brief Inline helper to convert 2D grid coordinates to a 1D vector index.
@@ -247,52 +249,11 @@ namespace pathplanners
                 nX = nIndex % m_nGridWidth;
             }
 
-            /******************************************************************************
-             * @brief Callback function used to set the minimum travel score for path planning.
-             *
-             * @author clayjay3 (claytonraycowen@gmail.com)
-             * @date 2024-04-04
-             ******************************************************************************/
-            const std::function<void(const rovecomm::RoveCommPacket<float>&, const sockaddr_in&)> fnMinTravScoreCallback =
-                [this](const rovecomm::RoveCommPacket<float>& stPacket, const sockaddr_in& stdAddr)
-            {
-                (void) stdAddr;
-
-                // Extract minimum travel score from incoming packet.
-                if (stPacket.vData.size() > 0)
-                {
-                    m_dMinTravScore = static_cast<double>(stPacket.vData[0]);
-                    this->ClearGeoCache();
-
-                    LOG_NOTICE(logging::g_qSharedLogger,
-                               "Incoming Packet: Setting GeoPlanner minimum travel score to {}. The tile cache has also been cleared.",
-                               this->m_dMinTravScore);
-                }
-            };
-
-            /******************************************************************************
-             * @brief Callback function used to set the beta bias for travel scores in path planning.
-             *
-             * @author clayjay3 (claytonraycowen@gmail.com)
-             * @date 2024-04-04
-             ******************************************************************************/
-            const std::function<void(const rovecomm::RoveCommPacket<float>&, const sockaddr_in&)> fnBetaBiasCallback =
-                [this](const rovecomm::RoveCommPacket<float>& stPacket, const sockaddr_in& stdAddr)
-            {
-                (void) stdAddr;
-
-                // Extract beta bias from incoming packet.
-                if (stPacket.vData.size() > 0)
-                {
-                    m_dBeta = static_cast<double>(stPacket.vData[0]);
-
-                    LOG_NOTICE(logging::g_qSharedLogger, "Incoming Packet: Setting GeoPlanner beta bias to {}", this->m_dBeta);
-                }
-            };
-
             ////////////////////////////////////
             // Private member variables.
             ////////////////////////////////////
+
+            std::vector<rovecomm::CallbackHandle> m_vRoveCommCallbacks;    // This object's RoveComm callbacks, cleared in the destructor.
 
             // Extracted algorithmic magic numbers / Configurable parameters
             double m_dTileSize;                  // Size of the database grid tiles in meters.

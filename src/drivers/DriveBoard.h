@@ -74,10 +74,11 @@ class DriveBoard
         // Declare private member variables.
         /////////////////////////////////////////
 
-        diffdrive::DrivePowers m_stDrivePowers;                // Struct used to store the left and right drive powers of the robot.
-        std::unique_ptr<controllers::PIDController> m_pPID;    // The PID controller used for drive towards a heading.
-        float m_fDriveEffortMultiplier;                        // The current drive effort multiplier. This is adjusted over RoveComm.
-        mutable std::shared_mutex m_muDriveEffortMutex;        // Mutex used for changing the drive efforts.
+        std::vector<rovecomm::CallbackHandle> m_vRoveCommCallbacks;    // This object's RoveComm callbacks, cleared in the destructor.
+        diffdrive::DrivePowers m_stDrivePowers;                        // Struct used to store the left and right drive powers of the robot.
+        std::unique_ptr<controllers::PIDController> m_pPID;            // The PID controller used for drive towards a heading.
+        float m_fDriveEffortMultiplier;                                // The current drive effort multiplier. This is adjusted over RoveComm.
+        mutable std::shared_mutex m_muDriveEffortMutex;                // Mutex used for changing the drive efforts.
         const float m_fMinSlope = constants::DRIVE_BOARD_MIN_SLOPE;
         const float m_fMaxSlope = constants::DRIVE_BOARD_MAX_SLOPE;
         const float m_fMinDamp  = constants::DRIVE_BOARD_MIN_DAMP;
@@ -90,29 +91,6 @@ class DriveBoard
         // Declare private methods.
         /////////////////////////////////////////
 
-        /******************************************************************************
-         * @brief Callback function that is called whenever RoveComm receives a new SETMAXSPEED packet.
-         *
-         *
-         * @author clayjay3 (claytonraycowen@gmail.com)
-         * @date 2024-03-03
-         ******************************************************************************/
-        const std::function<void(const rovecomm::RoveCommPacket<float>&, const sockaddr_in&)> SetMaxSpeedCallback =
-            [this](const rovecomm::RoveCommPacket<float>& stPacket, const sockaddr_in& stdAddr)
-        {
-            // Not using this.
-            (void) stdAddr;
-
-            // Clamp the incoming multiplier to [0.0, 1.0].
-            float fClampedMultiplier = std::clamp(std::fabs(stPacket.vData[0]), 0.0f, 1.0f);
-            // Update member variable.
-            {
-                std::unique_lock<std::shared_mutex> lkDriveEffortLock(m_muDriveEffortMutex);
-                m_fDriveEffortMultiplier = fClampedMultiplier;
-            }
-
-            // Submit logger message.
-            LOG_NOTICE(logging::g_qSharedLogger, "Incoming SETMAXSPEED: {}", fClampedMultiplier);
-        };
+        void SetMaxSpeedCallback(const rovecomm::RoveCommPacket<float>& stPacket);
 };
 #endif

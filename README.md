@@ -68,7 +68,7 @@ Welcome to the **Autonomy Software** repository of the [Mars Rover Design Team (
 
 
   <div style="padding: 10px; background-color: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; border-radius: 5px;">
-    <strong>Notice!</strong> This project is only compatible with <code>GCC-10</code> compiler!
+    <strong>Notice!</strong> This project requires the <code>GCC-12</code> compiler or newer!
   </div>
   <br/>
 
@@ -118,15 +118,15 @@ To build and run the Autonomy Software, you can either set up the necessary depe
 
 The easiest way to get started is by using our Docker environment. This environment comes with all the required software and dependencies preinstalled, including:
 
-- **NVIDIA CUDA Toolkit 12.2**
+- **NVIDIA CUDA Toolkit 12.6**
 - **CMake 3.30.2**
-- **GCC 10**
-- **OpenCV 4.11.0**
-- **PyTorch 2.2.2**
-- **ZED SDK 4.1**
-- **Quill 8.1.0**
-- **Google Test 1.16.0**
-- **GeographicLib 2.3**
+- **GCC 12**
+- **OpenCV 4.12.0**
+- **PyTorch 2.8.0**
+- **ZED SDK 5.5**
+- **Quill 12.2.2**
+- **Google Test 1.17.0**
+- **GeographicLib 2.5.2**
 - **Git LFS**
 - **And more...**
 
@@ -139,7 +139,7 @@ If you prefer to set up the environment manually, make sure your system has the 
 - **Hardware Requirements**:
 
   - NVIDIA Graphics Card with CUDA support (required for running GPU-accelerated vision processing)
-  - Minimum CUDA version: 12.2 (compatible with the NVIDIA graphics card for GPU computation)
+  - Minimum CUDA version: 12.6 (compatible with the NVIDIA graphics card for GPU computation)
   - NVIDIA Jetson Devices (JetPack SDK required for ARM64 platforms)
 
 - **Operating Systems**:
