@@ -76,6 +76,10 @@ option(LINK_SHARED_ZED "Link with the ZED SDK shared executable" ON)
 ## Enable or Disable RoveComm Cross-Compile Mode
 option(RC_CROSS_COMPILE "Cross-Compile RoveComm for Windows and Linux" OFF)
 
+## Enable or Disable Runtime State Injection (dev/sim/field testing only)
+option(ENABLE_STATE_INJECTION "Enable runtime state injection" OFF)
+add_compile_definitions(AUTONOMY_ENABLE_STATE_INJECTION=$<BOOL:${ENABLE_STATE_INJECTION}>)
+
 ## Enable or Disable Printing All CMake Variables
 option(LIST_ALL_VARS "Print all CMake Variables" OFF)
 
@@ -404,14 +408,14 @@ if (BUILD_TESTS_MODE)
         foreach(test_file ${ITests_SRC})
             get_filename_component(test_name ${test_file} NAME_WE)
             add_test(NAME ITest_${test_name} COMMAND ${EXE_NAME}_IntegrationTests --gtest_filter=${test_name}Test*.* --timestamp=${CURRENT_TIMESTAMP})
-            set_tests_properties(ITest_${test_name} PROPERTIES LABELS "iTest")
+            set_tests_properties(ITest_${test_name} PROPERTIES LABELS "ITest")
         endforeach()
     else()
         message("No Integration Tests!")
     endif()
 
     # Add these near your other options
-    set(COVERAGE_EXCLUDES "external/;examples/;tests/;tools/;src/states/;src/handlers/;src/interfaces;src/vision" CACHE STRING "Directories to exclude from coverage")
+    set(COVERAGE_EXCLUDES "external/;examples/;tests/;tools/;src/handlers/;src/vision" CACHE STRING "Directories to exclude from coverage")
 
     # Then modify the run_coverage target to use these variables
     if (BUILD_CODE_COVERAGE AND BUILD_COVERAGE_WATCH)

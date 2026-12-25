@@ -12,8 +12,16 @@
 #include "../../../TestingBase.hh"
 
 /// \cond
+#include "../../../../external/rovecomm/src/RoveComm/RoveCommManifest.h"
+#include "../../../../external/rovecomm/src/RoveComm/RoveCommUDP.h"
+#include <chrono>
+#include <condition_variable>
+#include <functional>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include <mutex>
+#include <thread>
+#include <vector>
 
 /// \endcond
 
@@ -149,4 +157,91 @@ TEST_F(MultimediaBoardTests, SendRGBSetsRGBValuesCorrectly)
     EXPECT_EQ(stRGBValues.dRed, stCurrentRGBValues.dRed);
     EXPECT_EQ(stRGBValues.dGreen, stCurrentRGBValues.dGreen);
     EXPECT_EQ(stRGBValues.dBlue, stCurrentRGBValues.dBlue);
+}
+
+/******************************************************************************
+ * @brief Verify eOff, eCustom, and default states update safely without sending uninitialized packets.
+ ******************************************************************************/
+TEST_F(MultimediaBoardTests, OffCustomAndUnknownStatesAreHandledSafely)
+{
+    m_pMultimediaBoard->SendRGB(MultimediaBoard::RGB(10, 20, 30));
+    m_pMultimediaBoard->SendLightingState(MultimediaBoard::MultimediaBoardLightingState::eOff);
+    EXPECT_EQ(m_pMultimediaBoard->GetCurrentLightingState(), MultimediaBoard::MultimediaBoardLightingState::eOff);
+
+    m_pMultimediaBoard->SendLightingState(MultimediaBoard::MultimediaBoardLightingState::eCustom);
+    EXPECT_EQ(m_pMultimediaBoard->GetCurrentLightingState(), MultimediaBoard::MultimediaBoardLightingState::eCustom);
+
+    m_pMultimediaBoard->SendLightingState(static_cast<MultimediaBoard::MultimediaBoardLightingState>(99));
+    EXPECT_EQ(m_pMultimediaBoard->GetCurrentLightingState(), static_cast<MultimediaBoard::MultimediaBoardLightingState>(99));
+}
+
+/******************************************************************************
+ * @brief Verify loopback UDP packets emitted for BACKRGB, BACKDISPLAYSTATE, eCustom, and eOff.
+ ******************************************************************************/
+TEST_F(MultimediaBoardTests, LoopbackReceivesBackRGBBackDisplayStateCustomAndOff)
+{
+    static_assert(manifest::Core::Commands::BACKRGB.DATA_ID == 3007);
+    static_assert(manifest::Core::Commands::BACKRGB.DATA_COUNT == 3);
+    static_assert(manifest::Core::Commands::BACKDISPLAYSTATE.DATA_ID == 3006);
+
+    struct ScopeExit
+    {
+            std::function<void()> fnOnExit;
+
+            ~ScopeExit() { fnOnExit(); }
+    };
+
+    const ScopeExit stRoveCommGuard{[this]() { this->TeardownRoveComm(); }};
+    this->SetupRoveComm();
+    const manifest::AddressEntry stLoopback{127, 0, 0, 1};
+
+    std::mutex muPackets;
+    std::condition_variable cvPackets;
+    std::vector<std::vector<uint8_t>> vBackRGB;
+    std::vector<uint8_t> vBackDisplayState;
+
+    auto hRGB = network::g_pRoveCommUDPNode->On<manifest::Core::Commands::BACKRGB>(
+        [&](const auto& stPacket)
+        {
+            std::lock_guard<std::mutex> lk(muPackets);
+            vBackRGB.push_back(stPacket.vData);
+            cvPackets.notify_all();
+        });
+    auto hDisplay = network::g_pRoveCommUDPNode->On<manifest::Core::Commands::BACKDISPLAYSTATE>(
+        [&](const auto& stPacket)
+        {
+            std::lock_guard<std::mutex> lk(muPackets);
+            if (!stPacket.vData.empty())
+            {
+                vBackDisplayState.push_back(stPacket.vData[0]);
+            }
+            cvPackets.notify_all();
+        });
+    const ScopeExit stCallbackGuard{[&]()
+                                    {
+                                        network::g_pRoveCommUDPNode->Clear(hRGB);
+                                        network::g_pRoveCommUDPNode->Clear(hDisplay);
+                                    }};
+
+    // Subscribe localhost so MultimediaBoard::Write() delivers packets back to this test node.
+    ASSERT_GT(network::g_pRoveCommUDPNode->Subscribe(stLoopback, manifest::General::ETHERNET_UDP_PORT), 0);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
+    // 1. SendRGB sets custom RGB and transmits BACKRGB.
+    m_pMultimediaBoard->SendRGB(MultimediaBoard::RGB(12, 34, 56));
+    // 2. eOff transmits BACKRGB {0, 0, 0}.
+    m_pMultimediaBoard->SendLightingState(MultimediaBoard::MultimediaBoardLightingState::eOff);
+    // 3. eCustom replays the stored RGB {12, 34, 56}.
+    m_pMultimediaBoard->SendLightingState(MultimediaBoard::MultimediaBoardLightingState::eCustom);
+    // 4. eAutonomy transmits BACKDISPLAYSTATE AUTONOMY.
+    m_pMultimediaBoard->SendLightingState(MultimediaBoard::MultimediaBoardLightingState::eAutonomy);
+
+    {
+        std::unique_lock<std::mutex> lk(muPackets);
+        ASSERT_TRUE(cvPackets.wait_for(lk, std::chrono::seconds(1), [&]() { return vBackRGB.size() >= 3 && vBackDisplayState.size() >= 1; }));
+        EXPECT_EQ(vBackRGB[0], (std::vector<uint8_t>{12, 34, 56}));
+        EXPECT_EQ(vBackRGB[1], (std::vector<uint8_t>{0, 0, 0}));
+        EXPECT_EQ(vBackRGB[2], (std::vector<uint8_t>{12, 34, 56}));
+        EXPECT_EQ(vBackDisplayState[0], static_cast<uint8_t>(manifest::Core::DISPLAYSTATE::AUTONOMY));
+    }
 }

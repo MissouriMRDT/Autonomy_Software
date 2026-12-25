@@ -44,6 +44,7 @@ namespace geoops
         eWaterBottleWaypoint,
         eRockPickWaypoint,
         eObjectWaypoint,    // Used to represent either Mallet, WaterBottle, or RockPick waypoint.
+        eAstronautWaypoint,
         eObstacleWaypoint,
         eUNKNOWN
     };

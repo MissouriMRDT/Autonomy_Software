@@ -563,6 +563,23 @@ std::future<bool> TagDetector::RequestDetectedArucoTags(std::vector<tagdetectuti
     return stContainer.pCopiedDataStatus->get_future();
 }
 
+std::future<bool> TagDetector::RequestDetectedArucoTags(std::shared_ptr<std::vector<tagdetectutils::ArucoTag>> pArucoTags)
+{
+    if (!pArucoTags)
+    {
+        std::promise<bool> pmPromise;
+        pmPromise.set_value(false);
+        return pmPromise.get_future();
+    }
+
+    containers::DataFetchContainer<std::vector<tagdetectutils::ArucoTag>> stContainer(std::move(pArucoTags));
+    std::unique_lock<std::shared_mutex> lkScheduler(m_muPoolScheduleMutex);
+    m_qDetectedArucoTagCopySchedule.push(stContainer);
+    lkScheduler.unlock();
+
+    return stContainer.pCopiedDataStatus->get_future();
+}
+
 /******************************************************************************
  * @brief Attempt to open the next available Torch hardware and load model at the given
  *      path onto the device.

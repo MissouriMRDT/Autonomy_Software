@@ -57,6 +57,7 @@ class ZEDCam : public ZEDCamera
         std::future<bool> RequestPositionalPoseCopy(Pose& stPose) override;
         std::future<bool> RequestFloorPlaneCopy(sl::Plane& slPlane) override;
         std::future<bool> RequestSensorsCopy(sl::SensorsData& slSensorsData) override;
+        std::future<bool> RequestSensorsCopy(std::shared_ptr<sl::SensorsData> pSensorsData) override;
         std::future<bool> RequestObjectsCopy(std::vector<sl::ObjectData>& vObjectData) override;
         std::future<bool> RequestBatchedObjectsCopy(std::vector<sl::ObjectsBatch>& vBatchedObjectData) override;
         sl::ERROR_CODE ResetPositionalTracking() override;

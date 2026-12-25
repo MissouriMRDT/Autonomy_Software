@@ -1,86 +1,136 @@
 /******************************************************************************
- * @brief Defines the StateMachineHandler class.
+ * @brief Defines the thin StateMachineHandler runtime adapter delegating all
+ *        FSM execution to statemachine::v2::StateMachineEngine.
  *
  * @file StateMachineHandler.h
  * @author Eli Byrd (edbgkk@mst.edu)
  * @date 2024-01-17
  *
- * @copyright Copyright Mars Rover Design Team 2024 - All Rights Reserved
+ * @copyright Copyright Mars Rover Design Team 2024-2026 - All Rights Reserved
  ******************************************************************************/
 
 #ifndef STATEMACHINEHANDLER_H
 #define STATEMACHINEHANDLER_H
 
-#include "../states/ApproachingMarkerState.h"
-#include "../states/ApproachingObjectState.h"
-#include "../states/IdleState.h"
-#include "../states/NavigatingState.h"
-#include "../states/ReversingState.h"
-#include "../states/SearchPatternState.h"
-#include "../states/StuckState.h"
-#include "../states/VerifyingMarkerState.h"
-#include "../states/VerifyingObjectState.h"
-#include "../states/VerifyingPositionState.h"
+#include "../algorithms/controllers/StanleyPathFollowerAdapter.h"
+#include "../core/NavigationExecutor.h"
+#include "../core/PoseEstimator.h"
+#include "../core/SafetyMonitor.h"
+#include "../core/StateMachineAdapters.h"
+#include "../core/StateMachineEngine.h"
+#include "../core/StateMachineFactory.h"
+#include "../core/adapters/GeoPlannerAdapter.h"
+#include "../core/adapters/WaypointServiceAdapter.h"
+#include "../drivers/AutoheadDriver.h"
+#include "../drivers/DriveBoardServiceAdapter.h"
+#include "../interfaces/IClock.hpp"
+#include "../interfaces/State.hpp"
 #include "./CameraHandler.h"
 
 /// \cond
 #include <RoveComm/RoveComm.h>
 #include <RoveComm/RoveCommManifest.h>
 #include <atomic>
-#include <shared_mutex>
+#include <deque>
+#include <functional>
+#include <future>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <vector>
 
 /// \endcond
 
-/******************************************************************************
- * @brief The StateMachineHandler class serves as the main state machine for
- *        Autonomy Software. It will handle all state transitions and run the
- *        logic for each state.
- *
- *
- * @author Eli Byrd (edbgkk@mst.edu)
- * @date 2024-01-17
- ******************************************************************************/
 class StateMachineHandler : private AutonomyThread<void>
 {
     private:
-        /////////////////////////////////////////
-        // Declare private class member variables.
-        /////////////////////////////////////////
-        std::vector<rovecomm::CallbackHandle> m_vRoveCommCallbacks;    // This object's RoveComm callbacks, cleared in the destructor.
-        std::shared_ptr<statemachine::State> m_pCurrentState;
-        std::shared_ptr<statemachine::State> m_pPreviousState;
-        std::unordered_map<statemachine::States, std::shared_ptr<statemachine::State>> m_umSavedStates;
-        std::shared_mutex m_muStateMutex;
-        std::shared_mutex m_muEventMutex;
-        std::atomic_bool m_bSwitchingStates;
+        struct CallbackGuard
+        {
+                std::mutex mu;
+                StateMachineHandler* pOwner = nullptr;
+        };
+
+        struct EngineDispatcherBridge final : public statemachine::v2::IEventDispatcher
+        {
+                std::unique_ptr<statemachine::v2::StateMachineEngine>* pTarget = nullptr;
+
+                void EnqueueEvent(statemachine::v2::Event eEvent) override
+                {
+                    if (pTarget != nullptr && *pTarget != nullptr)
+                    {
+                        (*pTarget)->EnqueueEvent(eEvent);
+                    }
+                }
+
+                void EnqueueExternalEvent(statemachine::v2::Event eEvent) override
+                {
+                    if (pTarget != nullptr && *pTarget != nullptr)
+                    {
+                        (*pTarget)->EnqueueExternalEvent(eEvent);
+                    }
+                }
+        };
+
+        struct PendingImuRequest
+        {
+                std::mutex mu;
+                std::shared_ptr<sl::SensorsData> pBuf;
+                std::future<bool> fuPending;
+                statemachine::v2::PoseEstimator::ImuSample stLatest{};
+        };
+
+        struct InjectRequest
+        {
+                bool bAstronautSubState = false;
+                uint8_t unValue         = 0;
+        };
+
         std::shared_ptr<ZEDCamera> m_pMainCam;
-        std::shared_ptr<ZEDCamera> m_pRearCam;
-        geoops::GPSCoordinate m_stCurrentGPSLocation;
-        double m_dZEDHeadingOffset;    // This is the offset that is applied to the ZED's heading to align it with the actual heading of the rover.
+        std::shared_ptr<CallbackGuard> m_pCallbackGuard;
+        std::vector<rovecomm::CallbackHandle> m_vRoveCommCallbacks;
+        PendingImuRequest m_stImuSlot;
 
-        // Kinematic tracking variables for heading recovery.
-        double m_dLastRawZEDHeading;
-        double m_dLastFusedHeading;
-        bool m_bFirstHeadingLoop;
+        statemachine::v2::SteadyClock m_Clock;
+        std::unique_ptr<statemachine::v2::PoseEstimator> m_pPoseEstimator;
+        std::unique_ptr<statemachine::v2::AutoheadDriver> m_pAutoheadDriver;
+        std::unique_ptr<statemachine::v2::DriveBoardServiceAdapter> m_pDriveAdapter;
+        std::unique_ptr<statemachine::v2::WaypointServiceAdapter> m_pWaypointAdapter;
+        std::unique_ptr<statemachine::v2::GeoPlannerAdapter> m_pGeoPlannerAdapter;
+        std::unique_ptr<statemachine::v2::StanleyPathFollowerAdapter> m_pFollowerAdapter;
+        std::unique_ptr<statemachine::v2::SafetyMonitor> m_pSafetyMonitor;
+        std::unique_ptr<statemachine::v2::PerceptionServiceAdapter> m_pPerceptionAdapter;
+        std::unique_ptr<statemachine::v2::AstronautCommsAdapter> m_pAstronautComms;
+        std::unique_ptr<statemachine::v2::LightingAndTelemetryAdapter> m_pLightingAdapter;
+        std::unique_ptr<statemachine::v2::NavigationExecutor> m_pNavExecutor;
+        statemachine::v2::LegRetryContext m_stBootstrapRetries{};
+        EngineDispatcherBridge m_DispatcherBridge;
+        std::unique_ptr<statemachine::v2::StateMachineFactory> m_pFactory;
+        std::unique_ptr<statemachine::v2::StateMachineEngine> m_pEngine;
 
-        /////////////////////////////////////////
-        // Declare private class methods.
-        /////////////////////////////////////////
-        std::shared_ptr<statemachine::State> CreateState(statemachine::States eState);
-        void ChangeState(statemachine::States eNextState, const bool bSaveCurrentState = false);
-        void SaveCurrentState();
+        // Immutable once true (before starting worker thread); read lock-free by RoveComm callbacks.
+        std::atomic<bool> m_bEngineReady{false};
+        std::mutex m_muInjectQueue;
+        std::deque<InjectRequest> m_qInjectRequests;
+        std::atomic<statemachine::States> m_ePreviousState{statemachine::States::eIdle};
+        std::atomic<statemachine::States> m_eLastState{statemachine::States::eIdle};
+
+        void BuildEngineOnce();
+        void DrainInjectRequests();
         void ThreadedContinuousCode() override;
         void PooledLinearCode() override;
 
-        void AutonomyStartCallback(const rovecomm::RoveCommPacket<uint8_t>& stPacket);
-        void AutonomyStopCallback(const rovecomm::RoveCommPacket<uint8_t>& stPacket);
-        void ClearWaypointsCallback(const rovecomm::RoveCommPacket<uint8_t>& stPacket);
-        void PMSCellVoltageCallback(const rovecomm::RoveCommPacket<float>& stPacket);
+        const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&)> AutonomyStartCallback;
+        const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&)> AutonomyStopCallback;
+        const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&)> AutonomyRestartCallback;
+        const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&)> ClearWaypointsCallback;
+        const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&)> InjectStateCallback;
+        const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&)> InjectAstronautSubStateCallback;
+        const std::function<void(const rovecomm::RoveCommPacket<uint8_t>&)> PMSCellFaultCallback;
+        const std::function<void(const rovecomm::RoveCommPacket<float>&)> PMSCellVoltageCallback;
 
     public:
-        /////////////////////////////////////////
-        // Declare public class methods and variables.
-        /////////////////////////////////////////
+        friend class StateMachineHandlerTest;
+
         StateMachineHandler();
         ~StateMachineHandler();
         void StartStateMachine();
@@ -90,6 +140,9 @@ class StateMachineHandler : private AutonomyThread<void>
         void ClearSavedState(statemachine::States eState);
         statemachine::States GetCurrentState() const;
         statemachine::States GetPreviousState() const;
+
+        static statemachine::States ToLegacyState(statemachine::v2::States eState);
+        static std::optional<statemachine::v2::Event> ToV2Event(statemachine::Event eEvent);
 
         // Smart location retrieving.
         geoops::RoverPose SmartRetrieveRoverPose(bool bIMUHeading = true);

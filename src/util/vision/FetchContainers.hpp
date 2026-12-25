@@ -16,6 +16,7 @@
 
 /// \cond
 #include <future>
+#include <memory>
 #include <opencv2/opencv.hpp>
 #include <sl/Camera.hpp>
 
@@ -165,6 +166,7 @@ namespace containers
         public:
             // Declare and define public struct member variables.
             T* pData;
+            std::shared_ptr<T> pOwnedData;
             std::shared_ptr<std::promise<bool>> pCopiedDataStatus;
 
             /******************************************************************************
@@ -175,7 +177,17 @@ namespace containers
              * @author ClayJay3 (claytonraycowen@gmail.com)
              * @date 2023-09-09
              ******************************************************************************/
-            DataFetchContainer(T& tData) : pData(&tData), pCopiedDataStatus(std::make_shared<std::promise<bool>>()) {}
+            DataFetchContainer(T& tData) : pData(&tData), pOwnedData(nullptr), pCopiedDataStatus(std::make_shared<std::promise<bool>>()) {}
+
+            /******************************************************************************
+             * @brief Construct a DataFetchContainer owning a shared_ptr target buffer.
+             *        Keeps the buffer alive until the worker consumes the request.
+             *
+             * @param pOwnedData - Shared pointer to the destination object.
+             ******************************************************************************/
+            explicit DataFetchContainer(std::shared_ptr<T> pOwnedData) :
+                pData(pOwnedData.get()), pOwnedData(std::move(pOwnedData)), pCopiedDataStatus(std::make_shared<std::promise<bool>>())
+            {}
 
             /******************************************************************************
              * @brief Copy Construct a new Frame Fetch Container object.
@@ -186,7 +198,7 @@ namespace containers
              * @date 2023-09-26
              ******************************************************************************/
             DataFetchContainer(const DataFetchContainer& stOtherDataContainer) :
-                pData(stOtherDataContainer.pData), pCopiedDataStatus(stOtherDataContainer.pCopiedDataStatus)
+                pData(stOtherDataContainer.pData), pOwnedData(stOtherDataContainer.pOwnedData), pCopiedDataStatus(stOtherDataContainer.pCopiedDataStatus)
             {}
 
             /******************************************************************************
@@ -205,6 +217,7 @@ namespace containers
                 {
                     // Copy struct attributes.
                     this->pData             = stOtherDataContainer.pData;
+                    this->pOwnedData        = stOtherDataContainer.pOwnedData;
                     this->pCopiedDataStatus = stOtherDataContainer.pCopiedDataStatus;
                 }
 

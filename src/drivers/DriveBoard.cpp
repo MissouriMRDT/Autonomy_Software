@@ -222,7 +222,8 @@ void DriveBoard::SendDrive(const diffdrive::DrivePowers& stDrivePowers, const bo
 
     // -------------------------------------------------------------------------
     // If the min and max drive effort have been set to 0, then just send zero powers.
-    // Limit the power to max and min effort defined in constants (Slope Safety).
+    // Limit power, store under lock, and serialize UDP send so Stop() cannot be reordered behind SendDrive().
+    std::unique_lock<std::shared_mutex> lkPowersLock(m_muDrivePowersMutex);
     m_stDrivePowers.dLeftDrivePower  = std::clamp(float(dLeftSpeed), constants::DRIVE_MIN_POWER, constants::DRIVE_MAX_POWER);
     m_stDrivePowers.dRightDrivePower = std::clamp(float(dRightSpeed), constants::DRIVE_MIN_POWER, constants::DRIVE_MAX_POWER);
 
@@ -252,7 +253,8 @@ void DriveBoard::SendDrive(const diffdrive::DrivePowers& stDrivePowers, const bo
  ******************************************************************************/
 void DriveBoard::SendStop()
 {
-    // Update member variables with new target speeds.
+    // Serialize state update and UDP send against SendDrive().
+    std::unique_lock<std::shared_mutex> lkPowersLock(m_muDrivePowersMutex);
     m_stDrivePowers.dLeftDrivePower  = 0.0;
     m_stDrivePowers.dRightDrivePower = 0.0;
 
@@ -283,8 +285,17 @@ void DriveBoard::SendStop()
  ******************************************************************************/
 float DriveBoard::VariableDriveEffort()
 {
+    if (globals::g_pCameraHandler == nullptr)
+    {
+        return 1.0f;
+    }
+
     // Get pointer to camera.
     std::shared_ptr<ZEDCamera> ExampleZEDCam1 = globals::g_pCameraHandler->GetZED(CameraHandler::ZEDCamName::eHeadMainCam);
+    if (ExampleZEDCam1 == nullptr)
+    {
+        return 1.0f;
+    }
     // Declare data structures to store data in.
     sl::SensorsData slSensorData;
 
@@ -349,7 +360,8 @@ void DriveBoard::SetMaxDriveEffort(const float fMaxDriveEffortMultiplier)
  ******************************************************************************/
 diffdrive::DrivePowers DriveBoard::GetDrivePowers() const
 {
-    // Return the current drive powers.
+    // Return the current drive powers safely.
+    std::shared_lock<std::shared_mutex> lkPowersLock(m_muDrivePowersMutex);
     return m_stDrivePowers;
 }
 
@@ -379,6 +391,12 @@ float DriveBoard::GetMaxDriveEffort() const
  ******************************************************************************/
 void DriveBoard::SetMaxSpeedCallback(const rovecomm::RoveCommPacket<float>& stPacket)
 {
+    if (stPacket.vData.empty() || !std::isfinite(stPacket.vData[0]))
+    {
+        LOG_WARNING(logging::g_qSharedLogger, "Ignoring empty or non-finite SETMAXSPEED packet.");
+        return;
+    }
+
     // Clamp the incoming multiplier to [0.0, 1.0].
     float fClampedMultiplier = std::clamp(std::fabs(stPacket.vData[0]), 0.0f, 1.0f);
     // Update member variable.
