@@ -212,6 +212,7 @@ namespace pathplanners
      ******************************************************************************/
     void GeoPlanner::SetTileSize(double dTileSize)
     {
+        std::lock_guard<std::mutex> lkConfigLock(m_muPathGenMutex);
         m_dTileSize = dTileSize;
     }
 
@@ -225,6 +226,7 @@ namespace pathplanners
      ******************************************************************************/
     void GeoPlanner::SetMinTravScore(double dMinTravScore)
     {
+        std::lock_guard<std::mutex> lkConfigLock(m_muPathGenMutex);
         m_dMinTravScore = dMinTravScore;
     }
 
@@ -238,6 +240,7 @@ namespace pathplanners
      ******************************************************************************/
     void GeoPlanner::SetBetaBias(double dBetaBias)
     {
+        std::lock_guard<std::mutex> lkConfigLock(m_muPathGenMutex);
         m_dBeta = dBetaBias;
     }
 
@@ -251,6 +254,7 @@ namespace pathplanners
      ******************************************************************************/
     double GeoPlanner::GetTileSize() const
     {
+        std::lock_guard<std::mutex> lkConfigLock(m_muPathGenMutex);
         return m_dTileSize;
     }
 
@@ -264,6 +268,7 @@ namespace pathplanners
      ******************************************************************************/
     double GeoPlanner::GetMinTravScore() const
     {
+        std::lock_guard<std::mutex> lkConfigLock(m_muPathGenMutex);
         return m_dMinTravScore;
     }
 
@@ -277,6 +282,7 @@ namespace pathplanners
      ******************************************************************************/
     double GeoPlanner::GetBetaBias() const
     {
+        std::lock_guard<std::mutex> lkConfigLock(m_muPathGenMutex);
         return m_dBeta;
     }
 
@@ -751,6 +757,7 @@ namespace pathplanners
      ******************************************************************************/
     void GeoPlanner::UnloadLiDARTiles(double minX, double maxX, double minY, double maxY)
     {
+        std::lock_guard<std::mutex> lkResourceLock(m_muPathGenMutex);
         int nMinTileX = static_cast<int>(std::floor(minX / m_dTileSize));
         int nMinTileY = static_cast<int>(std::floor(minY / m_dTileSize));
         int nMaxTileX = static_cast<int>(std::floor(maxX / m_dTileSize));
@@ -890,13 +897,18 @@ namespace pathplanners
         // Extract minimum travel score from incoming packet.
         if (stPacket.vData.size() > 0)
         {
-            m_dMinTravScore = static_cast<double>(stPacket.vData[0]);
+            double dNewMinTravScore = static_cast<double>(stPacket.vData[0]);
+            {
+                std::lock_guard<std::mutex> lkConfigLock(m_muPathGenMutex);
+                m_dMinTravScore = dNewMinTravScore;
+            }
+            // ClearGeoCache takes m_muPathGenMutex itself, so it must run after the lock above is released.
             this->ClearGeoCache();
 
             // Submit logger message.
             LOG_NOTICE(logging::g_qSharedLogger,
                        "Incoming Packet: Setting GeoPlanner minimum travel score to {}. The tile cache has also been cleared.",
-                       this->m_dMinTravScore);
+                       dNewMinTravScore);
         }
     }
 
@@ -913,10 +925,14 @@ namespace pathplanners
         // Extract beta bias from incoming packet.
         if (stPacket.vData.size() > 0)
         {
-            m_dBeta = static_cast<double>(stPacket.vData[0]);
+            double dNewBeta = static_cast<double>(stPacket.vData[0]);
+            {
+                std::lock_guard<std::mutex> lkConfigLock(m_muPathGenMutex);
+                m_dBeta = dNewBeta;
+            }
 
             // Submit logger message.
-            LOG_NOTICE(logging::g_qSharedLogger, "Incoming Packet: Setting GeoPlanner beta bias to {}", this->m_dBeta);
+            LOG_NOTICE(logging::g_qSharedLogger, "Incoming Packet: Setting GeoPlanner beta bias to {}", dNewBeta);
         }
     }
 }    // namespace pathplanners
