@@ -614,7 +614,7 @@ class AutonomyThread
         std::atomic<AutonomyThreadState> m_eThreadState;
         std::mutex m_muThreadRunningConditionMutex;
         std::condition_variable m_cdThreadRunningCondition;
-        int m_nMainThreadMaxIterationPerSecond;
+        std::atomic<int> m_nMainThreadMaxIterationPerSecond;
         std::string m_szThreadUUID;
 
         /////////////////////////////////////////
@@ -645,8 +645,11 @@ class AutonomyThread
             // Loop until stop flag is set.
             while (!bStopThread)
             {
+                // Read the IPS limit once so the start and end checks agree.
+                int nMaxIterationPerSecond = m_nMainThreadMaxIterationPerSecond.load();
+
                 // Check if max IPS limit has been set.
-                if (m_nMainThreadMaxIterationPerSecond > 0)
+                if (nMaxIterationPerSecond > 0)
                 {
                     // Get start execution time.
                     tmStartTime = std::chrono::high_resolution_clock::now();
@@ -656,17 +659,17 @@ class AutonomyThread
                 this->ThreadedContinuousCode();
 
                 // Check if max IPS limit has been set.
-                if (m_nMainThreadMaxIterationPerSecond > 0)
+                if (nMaxIterationPerSecond > 0)
                 {
                     // Get end execution time.
                     std::chrono::_V2::system_clock::time_point tmEndTime = std::chrono::high_resolution_clock::now();
                     // Get execution time of user code.
                     std::chrono::microseconds tmElapsedTime = std::chrono::duration_cast<std::chrono::microseconds>(tmEndTime - tmStartTime);
                     // Check if the elapsed time is slower than the max iterations per seconds.
-                    if (tmElapsedTime.count() < (1.0 / m_nMainThreadMaxIterationPerSecond) * 1000000)
+                    if (tmElapsedTime.count() < (1.0 / nMaxIterationPerSecond) * 1000000)
                     {
                         // Calculate the time to wait to stay under IPS cap.
-                        int nSleepTime = ((1.0 / m_nMainThreadMaxIterationPerSecond) * 1000000) - tmElapsedTime.count();
+                        int nSleepTime = ((1.0 / nMaxIterationPerSecond) * 1000000) - tmElapsedTime.count();
                         // Make this thread sleep for the remaining time.
                         std::this_thread::sleep_for(std::chrono::microseconds(nSleepTime));
                     }
