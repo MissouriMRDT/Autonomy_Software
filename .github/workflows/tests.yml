@@ -15,8 +15,8 @@ jobs:
         type: [Unit, Integration]
 
     concurrency:
-      group: "tests-x64-${{ matrix.type }}"
-      cancel-in-progress: false
+      group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ matrix.type }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
     runs-on: [self-hosted, linux, X64]
 
@@ -31,31 +31,22 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Fix Dubious Ownership
         run: git config --global --add safe.directory /opt/Autonomy_Software
 
-      - name: Extract branch name
-        id: extract_branch
-        shell: bash
-        run: echo "branch=${GITHUB_HEAD_REF:-${GITHUB_REF#refs/heads/}}" >> $GITHUB_OUTPUT
-
       - name: Update Branch
         env:
-          HEAD_REPO_URL: ${{ github.event.pull_request.head.repo.clone_url }}
+          TARGET_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           cd /opt/Autonomy_Software/
 
-          branch=${{ steps.extract_branch.outputs.branch }}
-          echo "Using branch: $branch"
-
-          # Pull requests from forks: the branch exists only in the head repository.
-          # Push events have no head repository, so they keep fetching from origin.
-          src="${HEAD_REPO_URL:-origin}"
-          git fetch --force "$src" "$branch"
-          git checkout -B "$branch" FETCH_HEAD
-          git reset --hard FETCH_HEAD
+          echo "Target SHA: $TARGET_SHA"
+          git fetch --force origin "$TARGET_SHA"
+          git checkout --detach "$TARGET_SHA"
+          git reset --hard "$TARGET_SHA"
 
           # Only allow these two submodules to ever be touched
           git config --local --unset-all submodule.active || true
