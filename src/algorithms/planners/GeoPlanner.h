@@ -17,6 +17,7 @@
 #include <RoveComm/RoveComm.h>
 #include <RoveComm/RoveCommManifest.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <mutex>
 #include <queue>
@@ -256,18 +257,19 @@ namespace pathplanners
             std::vector<rovecomm::CallbackHandle> m_vRoveCommCallbacks;    // This object's RoveComm callbacks, cleared in the destructor.
 
             // Extracted algorithmic magic numbers / Configurable parameters
-            double m_dTileSize;                  // Size of the database grid tiles in meters.
-            double m_dGridResolution;            // Metric size of each cell in the discrete costmap (e.g., 0.5m).
-            double m_dHeuristicWeight;           // Multiplier for Weighted A* to rapidly accelerate goal-seeking behavior.
-            double m_dBeta;                      // Bias factor exponent for traversal score penalties.
-            double m_dMinTravScore;              // Minimum traversal score threshold required for a cell to be considered traversable.
-            int m_nDilationPasses;               // Number of morphological passes used to bridge sparse LiDAR voids.
-            double m_dSafeTravScoreThreshold;    // Minimum score permitted to establish a structurally "safe" origin for snapping.
-            int m_nMaxSpiralSearchRadius;        // Maximum rings to expand outward to snap origin to a valid terrain location.
-            size_t m_siMaxPlotPointsPerTile;     // Subsampling limit threshold to prevent plot renderer overload.
-            double m_dPenaltyScalingFactor;      // Multiplier determining severity of avoidance behavior during A* traversal score checks.
-            double m_dPenaltyPower;              // Exponential power applied to scores to make dangerous zones drastically more costly.
-            double m_dPathWaypointTolerance;     // Tolerance radius encoded into resultant path waypoint structures.
+            std::atomic<double> m_dTileSize;                  // Size of the database grid tiles in meters.
+            double m_dGridResolution;                         // Metric size of each cell in the discrete costmap (e.g., 0.5m).
+            double m_dHeuristicWeight;                        // Multiplier for Weighted A* to rapidly accelerate goal-seeking behavior.
+            std::atomic<double> m_dBeta;                      // Bias factor exponent for traversal score penalties.
+            std::atomic<double> m_dMinTravScore;              // Minimum traversal score threshold required for a cell to be considered traversable.
+            std::atomic<bool> m_bClearCachePending{false};    // Set by callbacks; PlanPath clears the tile cache under its lock before the next run.
+            int m_nDilationPasses;                            // Number of morphological passes used to bridge sparse LiDAR voids.
+            double m_dSafeTravScoreThreshold;                 // Minimum score permitted to establish a structurally "safe" origin for snapping.
+            int m_nMaxSpiralSearchRadius;                     // Maximum rings to expand outward to snap origin to a valid terrain location.
+            size_t m_siMaxPlotPointsPerTile;                  // Subsampling limit threshold to prevent plot renderer overload.
+            double m_dPenaltyScalingFactor;                   // Multiplier determining severity of avoidance behavior during A* traversal score checks.
+            double m_dPenaltyPower;                           // Exponential power applied to scores to make dangerous zones drastically more costly.
+            double m_dPathWaypointTolerance;                  // Tolerance radius encoded into resultant path waypoint structures.
 
             // Request-specific variables configured during PlanPath
             double m_dSearchRadius;            // Contextual radius for KDTree legacy logic/bounding box padding base.
@@ -276,7 +278,7 @@ namespace pathplanners
 
             // Resource pointers and synchronization
             LiDARHandler* m_pLiDARHandler;          // Pointer to the LiDARHandler instance for fetching geospatial data point clouds.
-            mutable std::mutex m_muPathGenMutex;    // Mutex to protect concurrent path planning operations and the planner config/tile cache.
+            mutable std::mutex m_muPathGenMutex;    // Mutex to protect concurrent path planning operations and the tile cache. Scalar config is atomic and needs no lock.
 
             // Costmap Grid positional state
             double m_dGridOriginEasting;         // Bottom-left UTM easting bound of the generated grid.

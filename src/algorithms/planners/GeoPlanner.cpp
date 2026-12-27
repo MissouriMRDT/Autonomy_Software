@@ -86,7 +86,7 @@ namespace pathplanners
                 network::g_pRoveCommUDPNode->On<manifest::Autonomy::Commands::SETBETABIAS>([this](const auto& stPacket) { BetaBiasCallback(stPacket); }));
         }
 
-        LOG_INFO(logging::g_qSharedLogger, "GeoPlanner initialized successfully with a defined tile fetch size of {} meters.", std::to_string(m_dTileSize));
+        LOG_INFO(logging::g_qSharedLogger, "GeoPlanner initialized successfully with a defined tile fetch size of {} meters.", std::to_string(m_dTileSize.load()));
     }
 
     /******************************************************************************
@@ -133,6 +133,12 @@ namespace pathplanners
         // Acquire a thread mutex lock to prevent concurrent path planning operations from corrupting internal state.
         std::lock_guard<std::mutex> lkPathLock(m_muPathGenMutex);
 
+        // Apply a cache clear requested by a callback since the last run (see MinTravScoreCallback).
+        if (m_bClearCachePending.exchange(false))
+        {
+            m_umTileMapCache.clear();
+        }
+
         // Secure external variables into local class state for this search pass.
         m_pLiDARHandler         = pLiDARHandler;
         m_dSearchRadius         = dSearchRadius;
@@ -145,14 +151,14 @@ namespace pathplanners
                    stStart.dNorthing,
                    stEnd.dEasting,
                    stEnd.dNorthing,
-                   m_dBeta,
-                   m_dMinTravScore);
+                   m_dBeta.load(),
+                   m_dMinTravScore.load());
 
         // Sanity check the beta multiplier to avoid dividing by zero or disabling penalty tracking.
         if (m_dBeta <= 0.0)
         {
             m_dBeta = 0.001;
-            LOG_WARNING(logging::g_qSharedLogger, "GeoPlanner: supplied dBeta bias {} is mathematically invalid; utilizing fallback logic 0.001.", m_dBeta);
+            LOG_WARNING(logging::g_qSharedLogger, "GeoPlanner: supplied dBeta bias {} is mathematically invalid; utilizing fallback logic 0.001.", m_dBeta.load());
         }
 
         // Store execution start time to profile algorithmic bottlenecks.
@@ -212,7 +218,6 @@ namespace pathplanners
      ******************************************************************************/
     void GeoPlanner::SetTileSize(double dTileSize)
     {
-        std::lock_guard<std::mutex> lkConfigLock(m_muPathGenMutex);
         m_dTileSize = dTileSize;
     }
 
@@ -226,7 +231,6 @@ namespace pathplanners
      ******************************************************************************/
     void GeoPlanner::SetMinTravScore(double dMinTravScore)
     {
-        std::lock_guard<std::mutex> lkConfigLock(m_muPathGenMutex);
         m_dMinTravScore = dMinTravScore;
     }
 
@@ -240,7 +244,6 @@ namespace pathplanners
      ******************************************************************************/
     void GeoPlanner::SetBetaBias(double dBetaBias)
     {
-        std::lock_guard<std::mutex> lkConfigLock(m_muPathGenMutex);
         m_dBeta = dBetaBias;
     }
 
@@ -254,8 +257,7 @@ namespace pathplanners
      ******************************************************************************/
     double GeoPlanner::GetTileSize() const
     {
-        std::lock_guard<std::mutex> lkConfigLock(m_muPathGenMutex);
-        return m_dTileSize;
+        return m_dTileSize.load();
     }
 
     /******************************************************************************
@@ -268,8 +270,7 @@ namespace pathplanners
      ******************************************************************************/
     double GeoPlanner::GetMinTravScore() const
     {
-        std::lock_guard<std::mutex> lkConfigLock(m_muPathGenMutex);
-        return m_dMinTravScore;
+        return m_dMinTravScore.load();
     }
 
     /******************************************************************************
@@ -282,8 +283,7 @@ namespace pathplanners
      ******************************************************************************/
     double GeoPlanner::GetBetaBias() const
     {
-        std::lock_guard<std::mutex> lkConfigLock(m_muPathGenMutex);
-        return m_dBeta;
+        return m_dBeta.load();
     }
 
     /******************************************************************************
@@ -793,7 +793,7 @@ namespace pathplanners
     int GeoPlanner::FindNearestValidCell(int nStartIndex) const
     {
         // Define an explicit threshold to prevent snapping the origin to extremely hazardous geometry.
-        double dSafeThreshold = std::max(m_dMinTravScore, m_dSafeTravScoreThreshold);
+        double dSafeThreshold = std::max(m_dMinTravScore.load(), m_dSafeTravScoreThreshold);
 
         // Verify quickly if the requested starting index is already a valid and thoroughly safe cell.
         if (nStartIndex >= 0 && nStartIndex < static_cast<int>(m_vCostmap.size()) && m_vCostmap[nStartIndex].dTravScore >= 0.0 &&
@@ -898,16 +898,14 @@ namespace pathplanners
         if (stPacket.vData.size() > 0)
         {
             double dNewMinTravScore = static_cast<double>(stPacket.vData[0]);
-            {
-                std::lock_guard<std::mutex> lkConfigLock(m_muPathGenMutex);
-                m_dMinTravScore = dNewMinTravScore;
-            }
-            // ClearGeoCache takes m_muPathGenMutex itself, so it must run after the lock above is released.
-            this->ClearGeoCache();
+            m_dMinTravScore         = dNewMinTravScore;
+            // Do not take m_muPathGenMutex here: this runs on the RoveComm receive thread and PlanPath() can hold the mutex for a long time.
+            // PlanPath() clears the tile cache under its own lock at the start of its next run.
+            m_bClearCachePending = true;
 
             // Submit logger message.
             LOG_NOTICE(logging::g_qSharedLogger,
-                       "Incoming Packet: Setting GeoPlanner minimum travel score to {}. The tile cache has also been cleared.",
+                       "Incoming Packet: Setting GeoPlanner minimum travel score to {}. The tile cache will be cleared before the next path plan.",
                        dNewMinTravScore);
         }
     }
@@ -926,10 +924,7 @@ namespace pathplanners
         if (stPacket.vData.size() > 0)
         {
             double dNewBeta = static_cast<double>(stPacket.vData[0]);
-            {
-                std::lock_guard<std::mutex> lkConfigLock(m_muPathGenMutex);
-                m_dBeta = dNewBeta;
-            }
+            m_dBeta         = dNewBeta;
 
             // Submit logger message.
             LOG_NOTICE(logging::g_qSharedLogger, "Incoming Packet: Setting GeoPlanner beta bias to {}", dNewBeta);
