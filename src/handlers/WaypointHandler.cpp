@@ -911,12 +911,14 @@ void WaypointHandler::AddObstacleCallback(const rovecomm::RoveCommPacket<double>
     // Create new waypoint struct with data from the RoveComm packet.
     geoops::Waypoint stObstacleWaypoint(geoops::GPSCoordinate(stPacket.vData[0], stPacket.vData[1]), geoops::WaypointType::eObstacleWaypoint, dRadius);
 
-    // Acquire write lock for writing to waypoints vector.
-    std::unique_lock<std::shared_mutex> lkWaypointsLock(m_muWaypointsMutex);
+    // Acquire write lock for writing to the obstacles vector.
+    std::unique_lock<std::shared_mutex> lkObstaclesLock(m_muObstaclesMutex);
     // Queue waypoint.
     m_vPermanentObstacles.emplace_back(stObstacleWaypoint);
+    // Read the size while still holding the lock.
+    std::size_t nTotalObstacles = m_vPermanentObstacles.size();
     // Unlock mutex.
-    lkWaypointsLock.unlock();
+    lkObstaclesLock.unlock();
 
     // Submit logger message.
     LOG_NOTICE(logging::g_qSharedLogger,
@@ -924,7 +926,7 @@ void WaypointHandler::AddObstacleCallback(const rovecomm::RoveCommPacket<double>
                stPacket.vData[0],
                stPacket.vData[1],
                dRadius,
-               m_vPermanentObstacles.size());
+               nTotalObstacles);
 }
 
 /******************************************************************************
