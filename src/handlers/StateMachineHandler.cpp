@@ -153,8 +153,9 @@ void StateMachineHandler::ChangeState(statemachine::States eNextState, const boo
             // Lock the saved-states/previous-state group while we reassign it.
             std::unique_lock lkSavedStatesLock(m_muSavedStatesMutex);
             m_pPreviousState = m_pCurrentState;
+            // Publish it under the same lock, so ClearSavedStates() cannot run in between and leave the two disagreeing.
+            m_aePreviousState.store(m_pCurrentState->GetState(), std::memory_order_release);
         }
-        m_aePreviousState.store(m_pCurrentState->GetState(), std::memory_order_release);
 
         // Check if we should save this current state so it can be recalled in the future.
         if (bSaveCurrentState)
