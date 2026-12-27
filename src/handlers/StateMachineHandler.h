@@ -56,7 +56,7 @@ class StateMachineHandler : private AutonomyThread<void>
         std::shared_ptr<ZEDCamera> m_pMainCam;
         std::shared_ptr<ZEDCamera> m_pRearCam;
         geoops::GPSCoordinate m_stCurrentGPSLocation;
-        double m_dZEDHeadingOffset;    // This is the offset that is applied to the ZED's heading to align it with the actual heading of the rover.
+        std::atomic<double> m_dZEDHeadingOffset;    // This is the offset that is applied to the ZED's heading to align it with the actual heading of the rover.
 
         // Kinematic tracking variables for heading recovery.
         double m_dLastRawZEDHeading;
