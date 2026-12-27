@@ -251,6 +251,8 @@ void BasicCam::ThreadedContinuousCode()
                             m_nCameraIndex,
                             m_szCameraPath,
                             constants::CAMERA_RECONNECT_RETRY_INTERVAL.count());
+                // Opening can be slow. Wait a full interval from here, not from when the attempt started.
+                m_tmReconnectTimer.Restart();
             }
         }
     }

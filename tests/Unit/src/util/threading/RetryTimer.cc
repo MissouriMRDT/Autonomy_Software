@@ -159,6 +159,29 @@ TEST(RetryTimerTests, RestartDelaysFirstFire)
 }
 
 /******************************************************************************
+ * @brief An attempt that takes longer than the interval must not be followed by another one
+ *      straight away, as long as the caller calls Restart() when the attempt finishes.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-12-27
+ ******************************************************************************/
+TEST(RetryTimerTests, RestartAfterSlowAttempt)
+{
+    // Create a timer with a short interval so the test stays fast.
+    threadutils::RetryTimer tmTimer(std::chrono::milliseconds(50));
+
+    // Make an attempt that outlasts the interval, then restart the timer.
+    EXPECT_TRUE(tmTimer.Ready());
+    std::this_thread::sleep_for(std::chrono::milliseconds(70));
+    tmTimer.Restart();
+
+    // The next attempt has to wait for a full interval.
+    EXPECT_FALSE(tmTimer.Ready());
+    std::this_thread::sleep_for(std::chrono::milliseconds(70));
+    EXPECT_TRUE(tmTimer.Ready());
+}
+
+/******************************************************************************
  * @brief The configured interval is reported back unchanged, so callers can log it.
  *
  * @author clayjay3 (claytonraycowen@gmail.com)

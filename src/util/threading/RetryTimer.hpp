@@ -62,6 +62,10 @@ namespace threadutils
              *      this returns true it also arms the next deadline, so a caller that polls
              *      every loop iteration gets exactly one true per interval.
              *
+             * @note The interval is measured from this call. If the attempt itself can take a
+             *      large part of the interval, call Restart() when it finishes. Otherwise the
+             *      next attempt is already due and follows immediately.
+             *
              * @return true - The caller should attempt the operation now.
              * @return false - Not enough time has elapsed; skip this iteration.
              *
@@ -106,8 +110,8 @@ namespace threadutils
 
             /******************************************************************************
              * @brief Start a full interval from now, so Ready() refuses until it has elapsed. Call
-             *      this right after starting the operation somewhere else, so that attempt gets
-             *      time to finish before the first retry.
+             *      this right after an attempt that may have been slow, or after starting the
+             *      operation somewhere else, so it gets time to finish before the next retry.
              *
              * @author clayjay3 (claytonraycowen@gmail.com)
              * @date 2026-12-24

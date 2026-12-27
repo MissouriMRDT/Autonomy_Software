@@ -370,6 +370,9 @@ void SIMZEDCam::ThreadedContinuousCode()
         {
             // Rebuild both stream objects and reattach their frame callbacks.
             this->ImplReconnectStreams();
+            // Closing the old streams can take as long as the retry interval. Start the interval again from here,
+            // so the new streams get all of it to connect before they are torn down.
+            m_tmReconnectTimer.Restart();
         }
 
         // Publish the updated (disconnected) status and produce no data this iteration.

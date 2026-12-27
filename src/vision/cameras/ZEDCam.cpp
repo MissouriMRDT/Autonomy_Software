@@ -346,6 +346,8 @@ void ZEDCam::ThreadedContinuousCode()
                             "Attempt to reopen ZED stereo camera with serial number {} has failed! Trying again in {} ms...",
                             m_unCameraSerialNumber,
                             constants::CAMERA_RECONNECT_RETRY_INTERVAL.count());
+                // Opening can be slow. Wait a full interval from here, not from when the attempt started.
+                m_tmReconnectTimer.Restart();
             }
         }
 
