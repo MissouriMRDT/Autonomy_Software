@@ -10,8 +10,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: "coverage"
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   analyze-code-coverage:
@@ -88,7 +88,7 @@ jobs:
             --exclude '../src/algorithms/planners/GeoPlanner.h'
 
       - name: Upload Test Coverage to Codacy
-        if: steps.run_tests.outcome == 'success'
+        if: steps.run_tests.outcome == 'success' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: codacy/codacy-coverage-reporter-action@v1.3.0
         with:
           project-token: ${{ secrets.CODACY_PROJECT_TOKEN }}

@@ -224,8 +224,9 @@ void DriveBoard::SendDrive(const diffdrive::DrivePowers& stDrivePowers, const bo
     // If the min and max drive effort have been set to 0, then just send zero powers.
     // Limit power, store under lock, and serialize UDP send so Stop() cannot be reordered behind SendDrive().
     std::unique_lock<std::shared_mutex> lkPowersLock(m_muDrivePowersMutex);
-    m_stDrivePowers.dLeftDrivePower  = std::clamp(float(dLeftSpeed), constants::DRIVE_MIN_POWER, constants::DRIVE_MAX_POWER);
-    m_stDrivePowers.dRightDrivePower = std::clamp(float(dRightSpeed), constants::DRIVE_MIN_POWER, constants::DRIVE_MAX_POWER);
+    m_stDrivePowers.dLeftDrivePower     = std::clamp(float(dLeftSpeed), constants::DRIVE_MIN_POWER, constants::DRIVE_MAX_POWER);
+    m_stDrivePowers.dRightDrivePower    = std::clamp(float(dRightSpeed), constants::DRIVE_MIN_POWER, constants::DRIVE_MAX_POWER);
+    const diffdrive::DrivePowers stSent = m_stDrivePowers;
 
     // Send drive command over RoveComm to drive board.
     if (network::g_pRoveCommUDPNode)
@@ -233,15 +234,15 @@ void DriveBoard::SendDrive(const diffdrive::DrivePowers& stDrivePowers, const bo
         // Check if we should send packets to the SIM or board.
         const manifest::AddressEntry& stIPAddress = constants::MODE_SIM ? constants::SIM_IP_ADDRESS : manifest::Drive::IP_ADDRESS;
         // Send packet.
-        const rovecomm::RoveCommPacket<float> stPacket = rovecomm::CreatePacket<manifest::Drive::Commands::TANKDRIVE>(
-            {static_cast<float>(m_stDrivePowers.dLeftDrivePower), static_cast<float>(m_stDrivePowers.dRightDrivePower)});
+        const rovecomm::RoveCommPacket<float> stPacket =
+            rovecomm::CreatePacket<manifest::Drive::Commands::TANKDRIVE>({static_cast<float>(stSent.dLeftDrivePower), static_cast<float>(stSent.dRightDrivePower)});
         // Send to the board and to every subscriber.
         network::g_pRoveCommUDPNode->WriteTo(stPacket, stIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);
         network::g_pRoveCommUDPNode->Write(stPacket);
     }
 
     // Submit logger message.
-    LOG_DEBUG(logging::g_qSharedLogger, "Driving at: ({}, {})", m_stDrivePowers.dLeftDrivePower, m_stDrivePowers.dRightDrivePower);
+    LOG_DEBUG(logging::g_qSharedLogger, "Driving at: ({}, {})", stSent.dLeftDrivePower, stSent.dRightDrivePower);
 }
 
 /******************************************************************************
@@ -255,16 +256,17 @@ void DriveBoard::SendStop()
 {
     // Serialize state update and UDP send against SendDrive().
     std::unique_lock<std::shared_mutex> lkPowersLock(m_muDrivePowersMutex);
-    m_stDrivePowers.dLeftDrivePower  = 0.0;
-    m_stDrivePowers.dRightDrivePower = 0.0;
+    m_stDrivePowers.dLeftDrivePower     = 0.0;
+    m_stDrivePowers.dRightDrivePower    = 0.0;
+    const diffdrive::DrivePowers stSent = m_stDrivePowers;
 
     // Check if we should send packets to the SIM or board.
     const manifest::AddressEntry& stIPAddress = constants::MODE_SIM ? constants::SIM_IP_ADDRESS : manifest::Drive::IP_ADDRESS;
     // Send drive command over RoveComm to drive board.
     if (network::g_pRoveCommUDPNode)
     {
-        const rovecomm::RoveCommPacket<float> stPacket = rovecomm::CreatePacket<manifest::Drive::Commands::TANKDRIVE>(
-            {static_cast<float>(m_stDrivePowers.dLeftDrivePower), static_cast<float>(m_stDrivePowers.dRightDrivePower)});
+        const rovecomm::RoveCommPacket<float> stPacket =
+            rovecomm::CreatePacket<manifest::Drive::Commands::TANKDRIVE>({static_cast<float>(stSent.dLeftDrivePower), static_cast<float>(stSent.dRightDrivePower)});
         // Send to the board and to every subscriber.
         network::g_pRoveCommUDPNode->WriteTo(stPacket, stIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);
         network::g_pRoveCommUDPNode->Write(stPacket);
