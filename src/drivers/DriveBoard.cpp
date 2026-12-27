@@ -238,8 +238,8 @@ void DriveBoard::SendDrive(const diffdrive::DrivePowers& stDrivePowers, const bo
         // Check if we should send packets to the SIM or board.
         const manifest::AddressEntry& stIPAddress = constants::MODE_SIM ? constants::SIM_IP_ADDRESS : manifest::Drive::IP_ADDRESS;
         // Send packet.
-        const rovecomm::RoveCommPacket<float> stPacket = rovecomm::CreatePacket<manifest::Drive::Commands::TANKDRIVE>(
-            {static_cast<float>(stSent.dLeftDrivePower), static_cast<float>(stSent.dRightDrivePower)});
+        const rovecomm::RoveCommPacket<float> stPacket =
+            rovecomm::CreatePacket<manifest::Drive::Commands::TANKDRIVE>({static_cast<float>(stSent.dLeftDrivePower), static_cast<float>(stSent.dRightDrivePower)});
         // Send to the board and to every subscriber.
         network::g_pRoveCommUDPNode->WriteTo(stPacket, stIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);
         network::g_pRoveCommUDPNode->Write(stPacket);
@@ -272,8 +272,8 @@ void DriveBoard::SendStop()
     // Send drive command over RoveComm to drive board.
     if (network::g_pRoveCommUDPNode)
     {
-        const rovecomm::RoveCommPacket<float> stPacket = rovecomm::CreatePacket<manifest::Drive::Commands::TANKDRIVE>(
-            {static_cast<float>(stSent.dLeftDrivePower), static_cast<float>(stSent.dRightDrivePower)});
+        const rovecomm::RoveCommPacket<float> stPacket =
+            rovecomm::CreatePacket<manifest::Drive::Commands::TANKDRIVE>({static_cast<float>(stSent.dLeftDrivePower), static_cast<float>(stSent.dRightDrivePower)});
         // Send to the board and to every subscriber.
         network::g_pRoveCommUDPNode->WriteTo(stPacket, stIPAddress, constants::ROVECOMM_OUTGOING_UDP_PORT);
         network::g_pRoveCommUDPNode->Write(stPacket);
