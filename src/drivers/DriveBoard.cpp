@@ -302,10 +302,10 @@ float DriveBoard::VariableDriveEffort()
     // lifetime of the DriveBoard.
     std::call_once(m_ocSensorReaderOnce, [this, &pMainCamera]() { m_rdMainCamSensors = pMainCamera->GetSensorsReader(); });
 
-    // Load the newest published sensor snapshot once into a local. Non-blocking;
-    // null until the camera has published its first sensor snapshot.
+    // Load the newest published sensor snapshot once into a local. Non-blocking.
     pubsub::SharedSnapshot<sl::SensorsData> pSensorSnapshot = m_rdMainCamSensors.Get();
-    if (pSensorSnapshot != nullptr)
+    // Keep the default multiplier if there is no sensor data yet, or if the camera has stalled and it is out of date.
+    if (pubsub::IsFresh<sl::SensorsData>(pSensorSnapshot, constants::SNAPSHOT_MAX_AGE))
     {
         // Declare roll, pitch, yaw from sensor data
         float fRoll  = fabs(pSensorSnapshot->tData.imu.pose.getEulerAngles(false).z);

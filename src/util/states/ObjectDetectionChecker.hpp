@@ -52,8 +52,8 @@ namespace statemachine
 
             // Load the newest snapshot once into a local so it cannot change while we read it.
             pubsub::SharedSnapshot<std::vector<objectdetectutils::Object>> pSnapshot = pObjectDetector->GetLatestDetectedObjects();
-            // Nothing has been published yet.
-            if (pSnapshot == nullptr)
+            // Nothing has been published yet, or the detector has stalled and these objects are out of date.
+            if (!pubsub::IsFresh<std::vector<objectdetectutils::Object>>(pSnapshot, constants::SNAPSHOT_MAX_AGE))
             {
                 // Skip this detector for now.
                 continue;

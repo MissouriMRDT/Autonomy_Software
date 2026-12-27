@@ -74,7 +74,7 @@ std::string PrintMatrix3f(const sl::Matrix3f& slMatrix)
  *      2. Get() the newest snapshot. This never blocks on the camera loop, so this loop
  *         and the camera's run at completely independent rates. It returns nullptr until
  *         the first publish, and after a failed grab the last good snapshot stays valid
- *         (compare ullSequence / tmPublished to detect staleness).
+ *         (use pubsub::IsFresh() to detect staleness).
  *
  *      Load each snapshot ONCE into a local and work from that local. Snapshots are
  *      immutable and shared with every other consumer, so clone before modifying.

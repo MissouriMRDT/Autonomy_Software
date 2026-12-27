@@ -495,9 +495,10 @@ geoops::RoverPose StateMachineHandler::SmartRetrieveRoverPose(bool bIMUHeading)
         double dAngularVel = this->SmartRetrieveAngularVelocity();
 
         // Load the newest published sensor data from the ZED camera once into a local.
-        // Non-blocking, and null until the camera has published its first sensor snapshot.
+        // Non-blocking.
         pubsub::SharedSnapshot<sl::SensorsData> pSensorSnapshot = m_rdMainCamSensors.Get();
-        if (pSensorSnapshot != nullptr)
+        // Stay on the GPS heading if there is no sensor data yet, or if the camera has stalled and it is out of date.
+        if (pubsub::IsFresh<sl::SensorsData>(pSensorSnapshot, constants::SNAPSHOT_MAX_AGE))
         {
             // Get Degrees heading from ZED IMU data.
             double dCurrentZEDHeading = pSensorSnapshot->tData.imu.pose.getEulerAngles(false).y;

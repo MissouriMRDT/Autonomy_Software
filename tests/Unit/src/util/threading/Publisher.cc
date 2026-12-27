@@ -70,6 +70,9 @@ TEST_F(PublisherTests, GetBeforePublishIsNull)
 
 /******************************************************************************
  * @brief Publish makes the value visible and stamps sequence/time metadata.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
  ******************************************************************************/
 TEST_F(PublisherTests, PublishThenGetReturnsValueAndStampsMetadata)
 {
@@ -90,6 +93,33 @@ TEST_F(PublisherTests, PublishThenGetReturnsValueAndStampsMetadata)
     pub.Publish(std::move(pSlot2));
     EXPECT_EQ(pub.PeekLatest()->tData, 456);
     EXPECT_EQ(pub.PeekLatest()->ullSequence, 2ull);
+}
+
+/******************************************************************************
+ * @brief IsFresh() must reject a missing snapshot and one whose producer has stalled, and
+ *      accept the channel again as soon as something new is published.
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-12-27
+ ******************************************************************************/
+TEST_F(PublisherTests, IsFreshRejectsMissingAndStaleSnapshots)
+{
+    // Nothing has been published yet.
+    pubsub::Publisher<int> pub(4);
+    EXPECT_FALSE(pubsub::IsFresh<int>(pub.PeekLatest(), std::chrono::seconds(10)));
+
+    // A new snapshot is fresh.
+    pub.Publish(pub.Acquire());
+    EXPECT_TRUE(pubsub::IsFresh<int>(pub.PeekLatest(), std::chrono::seconds(10)));
+
+    // The producer stalls. The snapshot is still readable, but no longer fresh.
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    EXPECT_NE(pub.PeekLatest(), nullptr);
+    EXPECT_FALSE(pubsub::IsFresh<int>(pub.PeekLatest(), std::chrono::milliseconds(50)));
+
+    // The producer recovers.
+    pub.Publish(pub.Acquire());
+    EXPECT_TRUE(pubsub::IsFresh<int>(pub.PeekLatest(), std::chrono::seconds(10)));
 }
 
 /******************************************************************************

@@ -111,7 +111,7 @@ namespace pubsub
             // so a consumer reading two of those channels can tell whether it got a matched
             // pair or straddled a publish. Zero means the producer did not supply one.
             unsigned long long ullSourceSequence = 0;
-            std::chrono::system_clock::time_point tmPublished;    // Wall-clock time the value was published. Stamped by Publish().
+            std::chrono::steady_clock::time_point tmPublished;    // When the value was published. Steady, so its age is right even if the system clock is set.
     };
 
     /******************************************************************************
@@ -131,6 +131,26 @@ namespace pubsub
      ******************************************************************************/
     template<typename T>
     using SharedSnapshot = std::shared_ptr<const Snapshot<T>>;
+
+    /******************************************************************************
+     * @brief Check that a snapshot exists and was published recently. A channel keeps its
+     *      last snapshot when its producer stalls, so a consumer that acts on the value
+     *      (rather than just displaying it) must check this and not only for nullptr.
+     *
+     * @tparam T - The value type carried by the snapshot.
+     * @param pSnapshot - The snapshot to check. May be nullptr.
+     * @param tmMaxAge - The oldest the snapshot may be.
+     * @return true - The snapshot exists and is no older than tmMaxAge.
+     * @return false - Nothing has been published, or the snapshot is too old.
+     *
+     * @author clayjay3 (claytonraycowen@gmail.com)
+     * @date 2026-12-27
+     ******************************************************************************/
+    template<typename T>
+    bool IsFresh(const SharedSnapshot<T>& pSnapshot, const std::chrono::milliseconds tmMaxAge)
+    {
+        return pSnapshot != nullptr && std::chrono::steady_clock::now() - pSnapshot->tmPublished <= tmMaxAge;
+    }
 
     /******************************************************************************
      * @brief Namespace containing implementation details of the publish-latest
@@ -808,7 +828,7 @@ namespace pubsub
                 // are atomic with the data.
                 pSnapshot->ullSequence       = m_pChannel->ullSequence.fetch_add(1, std::memory_order_relaxed) + 1;
                 pSnapshot->ullSourceSequence = ullSourceSequence;
-                pSnapshot->tmPublished       = std::chrono::system_clock::now();
+                pSnapshot->tmPublished       = std::chrono::steady_clock::now();
 
                 // Atomically store the (now immutable) snapshot as the newest value.
                 m_pChannel->StoreLatest(SharedSnapshot<T>(std::move(pSnapshot)));
