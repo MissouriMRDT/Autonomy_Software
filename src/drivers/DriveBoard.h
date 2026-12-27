@@ -79,6 +79,7 @@ class DriveBoard
         std::unique_ptr<controllers::PIDController> m_pPID;            // The PID controller used for drive towards a heading.
         float m_fDriveEffortMultiplier;                                // The current drive effort multiplier. This is adjusted over RoveComm.
         mutable std::shared_mutex m_muDriveEffortMutex;                // Mutex used for changing the drive efforts.
+        mutable std::shared_mutex m_muDrivePowersMutex;                // Mutex guarding m_stDrivePowers across threads.
         const float m_fMinSlope = constants::DRIVE_BOARD_MIN_SLOPE;
         const float m_fMaxSlope = constants::DRIVE_BOARD_MAX_SLOPE;
         const float m_fMinDamp  = constants::DRIVE_BOARD_MIN_DAMP;

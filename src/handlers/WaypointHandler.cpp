@@ -272,16 +272,11 @@ void WaypointHandler::AddObstacle(const geoops::UTMCoordinate& stLocation, const
  ******************************************************************************/
 void WaypointHandler::DeleteWaypoint(const long unsigned int nIndex)
 {
-    // Acquire a read lock on the waypoint vector.
-    std::shared_lock<std::shared_mutex> lkWaypointListLock(m_muWaypointsMutex);
-    // Check if the vector has at least one waypoint.
+    // Acquire a write lock on the waypoint vector before checking its size, so the check and the erase see the same vector.
+    std::unique_lock<std::shared_mutex> lkWaypointListLock(m_muWaypointsMutex);
+    // Check if the index is still in bounds while holding the lock.
     if (nIndex < m_vWaypointList.size())
     {
-        // Release read lock.
-        lkWaypointListLock.unlock();
-
-        // Acquire a write lock on the waypoint vector.
-        std::unique_lock<std::shared_mutex> lkWaypointListLock(m_muWaypointsMutex);
         // Delete the geoops::Waypoint at the index.
         m_vWaypointList.erase(m_vWaypointList.begin() + nIndex);
     }
@@ -379,16 +374,11 @@ bool WaypointHandler::DeletePath(const std::string& szPathName)
  ******************************************************************************/
 void WaypointHandler::DeleteObstacle(const long unsigned int nIndex)
 {
-    // Acquire a read lock on the waypoint vector.
-    std::shared_lock<std::shared_mutex> lkObjectListLock(m_muObstaclesMutex);
-    // Check if the vector has at least one waypoint.
+    // Acquire a write lock on the obstacle vector before checking its size, so the check and the erase see the same vector.
+    std::unique_lock<std::shared_mutex> lkObjectListLock(m_muObstaclesMutex);
+    // Check if the index is still in bounds while holding the lock.
     if (nIndex < m_vPermanentObstacles.size())
     {
-        // Release read lock.
-        lkObjectListLock.unlock();
-
-        // Acquire a write lock on the obstacle vector.
-        std::unique_lock<std::shared_mutex> lkObjectListLock(m_muObstaclesMutex);
         // Delete the geoops::Waypoint at the index.
         m_vPermanentObstacles.erase(m_vPermanentObstacles.begin() + nIndex);
     }
@@ -513,16 +503,11 @@ void WaypointHandler::ClearObstacles()
  ******************************************************************************/
 geoops::Waypoint WaypointHandler::PopNextWaypoint()
 {
-    // Acquire a read lock on the waypoint vector.
-    std::shared_lock<std::shared_mutex> lkWaypointListLock(m_muWaypointsMutex);
-    // Check if the vector has at least one waypoint.
+    // Acquire a write lock on the waypoint vector before checking it, so the check and the pop see the same vector.
+    std::unique_lock<std::shared_mutex> lkWaypointListLock(m_muWaypointsMutex);
+    // Check if the vector has at least one waypoint while holding the lock.
     if (!m_vWaypointList.empty())
     {
-        // Release read lock.
-        lkWaypointListLock.unlock();
-
-        // Acquire a write lock on the waypoint vector.
-        std::unique_lock<std::shared_mutex> lkWaypointListLock(m_muWaypointsMutex);
         // Pop a waypoint from the front of the waypoint list and store it.
         geoops::Waypoint stWaypoint = m_vWaypointList[0];
         m_vWaypointList.erase(m_vWaypointList.begin());
@@ -911,12 +896,14 @@ void WaypointHandler::AddObstacleCallback(const rovecomm::RoveCommPacket<double>
     // Create new waypoint struct with data from the RoveComm packet.
     geoops::Waypoint stObstacleWaypoint(geoops::GPSCoordinate(stPacket.vData[0], stPacket.vData[1]), geoops::WaypointType::eObstacleWaypoint, dRadius);
 
-    // Acquire write lock for writing to waypoints vector.
-    std::unique_lock<std::shared_mutex> lkWaypointsLock(m_muWaypointsMutex);
+    // Acquire write lock for writing to the obstacles vector.
+    std::unique_lock<std::shared_mutex> lkObstaclesLock(m_muObstaclesMutex);
     // Queue waypoint.
     m_vPermanentObstacles.emplace_back(stObstacleWaypoint);
+    // Read the size while still holding the lock.
+    std::size_t nTotalObstacles = m_vPermanentObstacles.size();
     // Unlock mutex.
-    lkWaypointsLock.unlock();
+    lkObstaclesLock.unlock();
 
     // Submit logger message.
     LOG_NOTICE(logging::g_qSharedLogger,
@@ -924,7 +911,7 @@ void WaypointHandler::AddObstacleCallback(const rovecomm::RoveCommPacket<double>
                stPacket.vData[0],
                stPacket.vData[1],
                dRadius,
-               m_vPermanentObstacles.size());
+               nTotalObstacles);
 }
 
 /******************************************************************************

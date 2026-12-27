@@ -50,13 +50,13 @@ class StateMachineHandler : private AutonomyThread<void>
         std::shared_ptr<statemachine::State> m_pCurrentState;
         std::shared_ptr<statemachine::State> m_pPreviousState;
         std::unordered_map<statemachine::States, std::shared_ptr<statemachine::State>> m_umSavedStates;
-        std::shared_mutex m_muStateMutex;
+        mutable std::shared_mutex m_muStateMutex;
         std::shared_mutex m_muEventMutex;
         std::atomic_bool m_bSwitchingStates;
         std::shared_ptr<ZEDCamera> m_pMainCam;
         std::shared_ptr<ZEDCamera> m_pRearCam;
         geoops::GPSCoordinate m_stCurrentGPSLocation;
-        double m_dZEDHeadingOffset;    // This is the offset that is applied to the ZED's heading to align it with the actual heading of the rover.
+        std::atomic<double> m_dZEDHeadingOffset;    // This is the offset that is applied to the ZED's heading to align it with the actual heading of the rover.
 
         // Kinematic tracking variables for heading recovery.
         double m_dLastRawZEDHeading;
