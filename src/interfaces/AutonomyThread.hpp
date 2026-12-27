@@ -686,7 +686,7 @@ class AutonomyThread
         std::atomic<AutonomyThreadState> m_eThreadState;
         std::mutex m_muThreadRunningConditionMutex;
         std::condition_variable m_cdThreadRunningCondition;
-        int m_nMainThreadMaxIterationPerSecond;
+        std::atomic<int> m_nMainThreadMaxIterationPerSecond;
         std::string m_szThreadUUID;
         std::string m_szThreadName;
 
@@ -771,11 +771,14 @@ class AutonomyThread
                 // Call method containing user code.
                 this->ThreadedContinuousCode();
 
+                // Read the limit once, so the check and the calculation below agree.
+                const int nMaxIterationPerSecond = m_nMainThreadMaxIterationPerSecond.load();
+
                 // Check if max IPS limit has been set.
-                if (m_nMainThreadMaxIterationPerSecond > 0)
+                if (nMaxIterationPerSecond > 0)
                 {
                     // Schedule the next iteration one period after this one was scheduled.
-                    tmNextIteration += std::chrono::nanoseconds(1000000000LL / m_nMainThreadMaxIterationPerSecond);
+                    tmNextIteration += std::chrono::nanoseconds(1000000000LL / nMaxIterationPerSecond);
                     const std::chrono::steady_clock::time_point tmNow = std::chrono::steady_clock::now();
                     if (tmNow < tmNextIteration)
                     {
