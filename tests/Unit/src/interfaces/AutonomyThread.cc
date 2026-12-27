@@ -67,7 +67,8 @@ class CountingThread : public AutonomyThread<void>
         std::atomic<int> m_nIterations{0};
         std::atomic<int> m_nPooledTasks{0};
         std::atomic<int> m_nWorkMilliseconds{0};
-        std::string m_szObservedName;    // Written on the first iteration only; read it after Join().
+        std::atomic<int> m_nOverrunMilliseconds{0};    // Work added to the next iteration only.
+        std::string m_szObservedName;                  // Written on the first iteration only; read it after Join().
 
     private:
         /******************************************************************************
@@ -87,7 +88,7 @@ class CountingThread : public AutonomyThread<void>
             }
 
             // Simulate work that takes up part of the period.
-            std::this_thread::sleep_for(std::chrono::milliseconds(m_nWorkMilliseconds.load()));
+            std::this_thread::sleep_for(std::chrono::milliseconds(m_nWorkMilliseconds.load() + m_nOverrunMilliseconds.exchange(0)));
         }
 
         /******************************************************************************
@@ -135,22 +136,24 @@ TEST(AutonomyThreadTests, HoldsIterationRateLimit)
  ******************************************************************************/
 TEST(AutonomyThreadTests, DoesNotBurstAfterOverrun)
 {
-    // Overrun a 10ms period by a lot.
+    // Run normally with a 10ms period.
     CountingThread thCounter(100);
-    thCounter.m_nWorkMilliseconds = 300;
     thCounter.Start();
 
-    // Remove the work and wait for the slow iteration to finish.
-    thCounter.m_nWorkMilliseconds = 0;
-    std::this_thread::sleep_for(std::chrono::milliseconds(350));
-
-    // Count over 200ms. Catching up on the lost 300ms would add about 30 iterations to the expected 20.
+    // Start counting before the overrun, so iterations made right after it are included.
     const int nStartCount                               = thCounter.m_nIterations.load();
     const std::chrono::steady_clock::time_point tmStart = std::chrono::steady_clock::now();
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+
+    // Make one iteration take 300ms, then let the loop run for a while after it.
+    thCounter.m_nOverrunMilliseconds = 300;
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));
     const int nCount      = thCounter.m_nIterations.load() - nStartCount;
     const double dSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - tmStart).count();
-    EXPECT_LE(nCount, 100.0 * dSeconds + 2.0);
+
+    // The slow iteration was picked up.
+    EXPECT_EQ(thCounter.m_nOverrunMilliseconds.load(), 0);
+    // The time lost to it must stay lost. Catching up would bring the count back to 100 per second.
+    EXPECT_LE(nCount, 100.0 * (dSeconds - 0.3) + 5.0);
 }
 
 /******************************************************************************
