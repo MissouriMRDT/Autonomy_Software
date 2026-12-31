@@ -8,23 +8,26 @@
 ## Set CMake Minimum Version
 cmake_minimum_required(VERSION 3.24.3)
 
-## Enforce Using GCC 10 / G++ 10
-execute_process(
-    COMMAND gcc -dumpversion
-    OUTPUT_VARIABLE GCC_VERSION
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-)
-if(NOT GCC_VERSION VERSION_EQUAL "10.0")
-    message(FATAL_ERROR "Only GCC 10.0 is allowed! Detected GCC version ${GCC_VERSION}.")
-endif()
-
-## Project Name and Version
-project(Autonomy_Software VERSION 24.05.00 LANGUAGES C CXX)
-
-## C++ Version 
+## C++ and CUDA Version
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-#set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++20")
+set(CMAKE_CUDA_STANDARD 20)
+set(CMAKE_CUDA_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++20")
+
+## Project Name and Version
+project(Autonomy_Software VERSION 26.00.00 LANGUAGES C CXX CUDA)
+
+## Minimum Host Compiler
+# The dev container images ship GCC 12. The threading refactor built on top of this toolchain needs GCC 12+ for
+# std::atomic<std::shared_ptr<T>>, which libstdc++ only provides from 12 onwards.
+if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 12.0)
+    message(WARNING
+        "GCC ${CMAKE_CXX_COMPILER_VERSION} is too old - this project requires GCC 12 or newer. "
+        "Install it with 'apt-get install -y gcc-12 g++-12', then "
+        "either rebuild the dev container or configure with -DCMAKE_C_COMPILER=gcc-12 "
+        "-DCMAKE_CXX_COMPILER=g++-12 -DCMAKE_CUDA_HOST_COMPILER=g++-12.")
+endif()
 
 ## CMake Policies
 set(CMAKE_SUPPRESS_DEVELOPER_WARNINGS 1 CACHE INTERNAL "Suppress developer warnings")
@@ -494,6 +497,8 @@ endif()
 message("-- Final Autonomy Software Configuration Summary")
 message("--   Executable Name: ${EXE_NAME}")
 message("--   Simulation Mode: ${BUILD_SIM_MODE}")
+message("--   Host Compiler: ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}")
+message("--   CUDA Device Architectures: ${TORCH_CUDA_ARCH_LIST}")
 message("--   Tests Mode: ${BUILD_TESTS_MODE}")
 message("--   Examples Mode: ${BUILD_EXAMPLES_MODE}")
 message("--   Code Coverage Mode: ${BUILD_CODE_COVERAGE}")

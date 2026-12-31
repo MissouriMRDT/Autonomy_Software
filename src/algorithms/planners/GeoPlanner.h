@@ -17,6 +17,7 @@
 #include <RoveComm/RoveComm.h>
 #include <RoveComm/RoveCommManifest.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <mutex>
 #include <queue>
@@ -218,6 +219,8 @@ namespace pathplanners
             void FillGridHoles();
             int FindNearestValidCell(int nStartIndex) const;
             double EuclideanDistance(double dEasting1, double dNorthing1, double dEasting2, double dNorthing2) const;
+            void MinTravScoreCallback(const rovecomm::RoveCommPacket<float>& stPacket);
+            void BetaBiasCallback(const rovecomm::RoveCommPacket<float>& stPacket);
 
             /******************************************************************************
              * @brief Inline helper to convert 2D grid coordinates to a 1D vector index.
@@ -247,66 +250,26 @@ namespace pathplanners
                 nX = nIndex % m_nGridWidth;
             }
 
-            /******************************************************************************
-             * @brief Callback function used to set the minimum travel score for path planning.
-             *
-             * @author clayjay3 (claytonraycowen@gmail.com)
-             * @date 2024-04-04
-             ******************************************************************************/
-            const std::function<void(const rovecomm::RoveCommPacket<float>&, const sockaddr_in&)> fnMinTravScoreCallback =
-                [this](const rovecomm::RoveCommPacket<float>& stPacket, const sockaddr_in& stdAddr)
-            {
-                (void) stdAddr;
-
-                // Extract minimum travel score from incoming packet.
-                if (stPacket.vData.size() > 0)
-                {
-                    m_dMinTravScore = static_cast<double>(stPacket.vData[0]);
-                    this->ClearGeoCache();
-
-                    LOG_NOTICE(logging::g_qSharedLogger,
-                               "Incoming Packet: Setting GeoPlanner minimum travel score to {}. The tile cache has also been cleared.",
-                               this->m_dMinTravScore);
-                }
-            };
-
-            /******************************************************************************
-             * @brief Callback function used to set the beta bias for travel scores in path planning.
-             *
-             * @author clayjay3 (claytonraycowen@gmail.com)
-             * @date 2024-04-04
-             ******************************************************************************/
-            const std::function<void(const rovecomm::RoveCommPacket<float>&, const sockaddr_in&)> fnBetaBiasCallback =
-                [this](const rovecomm::RoveCommPacket<float>& stPacket, const sockaddr_in& stdAddr)
-            {
-                (void) stdAddr;
-
-                // Extract beta bias from incoming packet.
-                if (stPacket.vData.size() > 0)
-                {
-                    m_dBeta = static_cast<double>(stPacket.vData[0]);
-
-                    LOG_NOTICE(logging::g_qSharedLogger, "Incoming Packet: Setting GeoPlanner beta bias to {}", this->m_dBeta);
-                }
-            };
-
             ////////////////////////////////////
             // Private member variables.
             ////////////////////////////////////
 
+            std::vector<rovecomm::CallbackHandle> m_vRoveCommCallbacks;    // This object's RoveComm callbacks, cleared in the destructor.
+
             // Extracted algorithmic magic numbers / Configurable parameters
-            double m_dTileSize;                  // Size of the database grid tiles in meters.
-            double m_dGridResolution;            // Metric size of each cell in the discrete costmap (e.g., 0.5m).
-            double m_dHeuristicWeight;           // Multiplier for Weighted A* to rapidly accelerate goal-seeking behavior.
-            double m_dBeta;                      // Bias factor exponent for traversal score penalties.
-            double m_dMinTravScore;              // Minimum traversal score threshold required for a cell to be considered traversable.
-            int m_nDilationPasses;               // Number of morphological passes used to bridge sparse LiDAR voids.
-            double m_dSafeTravScoreThreshold;    // Minimum score permitted to establish a structurally "safe" origin for snapping.
-            int m_nMaxSpiralSearchRadius;        // Maximum rings to expand outward to snap origin to a valid terrain location.
-            size_t m_siMaxPlotPointsPerTile;     // Subsampling limit threshold to prevent plot renderer overload.
-            double m_dPenaltyScalingFactor;      // Multiplier determining severity of avoidance behavior during A* traversal score checks.
-            double m_dPenaltyPower;              // Exponential power applied to scores to make dangerous zones drastically more costly.
-            double m_dPathWaypointTolerance;     // Tolerance radius encoded into resultant path waypoint structures.
+            std::atomic<double> m_dTileSize;                  // Size of the database grid tiles in meters.
+            double m_dGridResolution;                         // Metric size of each cell in the discrete costmap (e.g., 0.5m).
+            double m_dHeuristicWeight;                        // Multiplier for Weighted A* to rapidly accelerate goal-seeking behavior.
+            std::atomic<double> m_dBeta;                      // Bias factor exponent for traversal score penalties.
+            std::atomic<double> m_dMinTravScore;              // Minimum traversal score threshold required for a cell to be considered traversable.
+            std::atomic<bool> m_bClearCachePending{false};    // Set by callbacks; PlanPath clears the tile cache under its lock before the next run.
+            int m_nDilationPasses;                            // Number of morphological passes used to bridge sparse LiDAR voids.
+            double m_dSafeTravScoreThreshold;                 // Minimum score permitted to establish a structurally "safe" origin for snapping.
+            int m_nMaxSpiralSearchRadius;                     // Maximum rings to expand outward to snap origin to a valid terrain location.
+            size_t m_siMaxPlotPointsPerTile;                  // Subsampling limit threshold to prevent plot renderer overload.
+            double m_dPenaltyScalingFactor;                   // Multiplier determining severity of avoidance behavior during A* traversal score checks.
+            double m_dPenaltyPower;                           // Exponential power applied to scores to make dangerous zones drastically more costly.
+            double m_dPathWaypointTolerance;                  // Tolerance radius encoded into resultant path waypoint structures.
 
             // Request-specific variables configured during PlanPath
             double m_dSearchRadius;            // Contextual radius for KDTree legacy logic/bounding box padding base.
@@ -314,8 +277,8 @@ namespace pathplanners
             double m_dCorridorPadding;         // Corridor padding radius used to expand the bounding box logic.
 
             // Resource pointers and synchronization
-            LiDARHandler* m_pLiDARHandler;    // Pointer to the LiDARHandler instance for fetching geospatial data point clouds.
-            std::mutex m_muPathGenMutex;      // Mutex to protect concurrent path planning operations.
+            LiDARHandler* m_pLiDARHandler;          // Pointer to the LiDARHandler instance for fetching geospatial data point clouds.
+            mutable std::mutex m_muPathGenMutex;    // Mutex to protect concurrent path planning operations and the tile cache. Scalar config is atomic and needs no lock.
 
             // Costmap Grid positional state
             double m_dGridOriginEasting;         // Bottom-left UTM easting bound of the generated grid.

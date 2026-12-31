@@ -1,0 +1,15 @@
+name: Restrict PRs to production
+on:
+  pull_request:
+    branches:
+      - production
+
+jobs:
+  check-source-branch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify source branch is development
+        if: github.head_ref != 'development' && !startsWith(github.head_ref, 'hotfix/')
+        run: |
+          echo "Error: Pull requests to 'production' must come from 'development' or a 'hotfix/' branch."
+          exit 1

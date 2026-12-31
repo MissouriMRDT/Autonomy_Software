@@ -4,7 +4,7 @@ on:
   # Run this workflow every time a pull request is opened or updated with the development branch as the base
   # and there is a change to the dockerfiles or any of the package build scripts.
   pull_request:
-    branches: [ "development" ]
+    branches: [ "development", "production" ]
     paths:
       - ".devcontainer/Jammy.dockerfile"
       - ".devcontainer/JetPack.dockerfile"
@@ -14,7 +14,7 @@ on:
   # Or, run this workflow every time a push/merge is made to the development branch and there is a change to
   # the dockerfiles or any of the package build scripts.
   push:
-    branches: [ "development" ]
+    branches: [ "development", "production" ]
     paths:
       - ".devcontainer/Jammy.dockerfile"
       - ".devcontainer/JetPack.dockerfile"
@@ -860,7 +860,8 @@ jobs:
       # that the next time the image is built, it has the potential to be faster.
       - name: Build and Push Jammy Image with Date Tag
         if: ${{ ( github.event_name == 'pull_request' || ( github.event_name ==
-          'workflow_dispatch' && github.ref == 'refs/heads/development' )) &&
+          'workflow_dispatch' && ( github.ref == 'refs/heads/development' ||
+          github.ref == 'refs/heads/production' ) )) &&
           (steps.changes.outputs.dockerfile == 'true') }}
         uses: docker/build-push-action@v5
         with:
@@ -967,7 +968,8 @@ jobs:
       # build cache so that the next time the image is built, it has the potential to be faster.
       - name: Build and Push JetPack Image with Date Tag
         if: ${{ ( github.event_name == 'pull_request' || ( github.event_name ==
-          'workflow_dispatch' && github.ref == 'refs/heads/development' )) &&
+          'workflow_dispatch' && ( github.ref == 'refs/heads/development' ||
+          github.ref == 'refs/heads/production' ) )) &&
           (steps.changes.outputs.dockerfile == 'true') }}
         uses: docker/build-push-action@v5
         with:

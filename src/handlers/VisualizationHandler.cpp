@@ -818,8 +818,11 @@ std::vector<char> VisualizationHandler::OnRequestDetectionList(const std::string
 
             if (!bFirst)
                 szJson += ",";
-            // Append escaped filename to JSON array
-            szJson += "\"" + fnEscapeJson(szFilename) + "\"";
+            // Append escaped filename to JSON array. Appended piecewise: "\"" + std::string + "\"" trips a
+            // GCC 12 -Wstringop-overflow false positive.
+            szJson += "\"";
+            szJson += fnEscapeJson(szFilename);
+            szJson += "\"";
             bFirst = false;
         }
     }

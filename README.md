@@ -9,19 +9,19 @@
 
   <div>
     <a href="https://github.com/MissouriMRDT/Autonomy_Software/actions/workflows/clang_check.yml">
-      <img src="https://img.shields.io/github/actions/workflow/status/missourimrdt/autonomy_software/clang_check.yml?branch=development&label=Clang&style=flat-round" alt="clang-ci" />
+      <img src="https://img.shields.io/github/actions/workflow/status/missourimrdt/autonomy_software/clang_check.yml?branch=production&label=Clang&style=flat-round" alt="clang-ci" />
     </a>
     <a href="https://github.com/MissouriMRDT/Autonomy_Software/actions/workflows/codeql.yml">
-      <img src="https://img.shields.io/github/actions/workflow/status/missourimrdt/autonomy_software/codeql.yml?branch=development&label=CodeQL&style=flat-round" alt="codeql-ci" />
+      <img src="https://img.shields.io/github/actions/workflow/status/missourimrdt/autonomy_software/codeql.yml?branch=production&label=CodeQL&style=flat-round" alt="codeql-ci" />
     </a>
     <a href="https://github.com/MissouriMRDT/Autonomy_Software/actions/workflows/deploy_docker.yml">
-      <img src="https://img.shields.io/github/actions/workflow/status/missourimrdt/autonomy_software/deploy_docker.yml?branch=development&label=Docker&style=flat-round" alt="docker-ci" />
+      <img src="https://img.shields.io/github/actions/workflow/status/missourimrdt/autonomy_software/deploy_docker.yml?branch=production&label=Docker&style=flat-round" alt="docker-ci" />
     </a>
     <a href="https://github.com/MissouriMRDT/RoveSoDocs/actions/workflows/deploy.yml">
       <img src="https://img.shields.io/github/actions/workflow/status/missourimrdt/RoveSoDocs/deploy.yml?branch=development&label=Docs&style=flat-round" alt="docs-ci" />
     </a>
     <a href="https://github.com/MissouriMRDT/Autonomy_Software/actions/workflows/tests.yml">
-      <img src="https://img.shields.io/github/actions/workflow/status/missourimrdt/autonomy_software/tests.yml?branch=development&label=Unit%20Tests&style=flat-round" alt="tests-ci" />
+      <img src="https://img.shields.io/github/actions/workflow/status/missourimrdt/autonomy_software/tests.yml?branch=production&label=Unit%20Tests&style=flat-round" alt="tests-ci" />
     </a>
   </div>
 
@@ -68,7 +68,7 @@ Welcome to the **Autonomy Software** repository of the [Mars Rover Design Team (
 
 
   <div style="padding: 10px; background-color: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; border-radius: 5px;">
-    <strong>Notice!</strong> This project is only compatible with <code>GCC-10</code> compiler!
+    <strong>Notice!</strong> This project requires the <code>GCC-12</code> compiler or newer!
   </div>
   <br/>
 
@@ -118,15 +118,15 @@ To build and run the Autonomy Software, you can either set up the necessary depe
 
 The easiest way to get started is by using our Docker environment. This environment comes with all the required software and dependencies preinstalled, including:
 
-- **NVIDIA CUDA Toolkit 12.2**
+- **NVIDIA CUDA Toolkit 12.6**
 - **CMake 3.30.2**
-- **GCC 10**
-- **OpenCV 4.11.0**
-- **PyTorch 2.2.2**
-- **ZED SDK 4.1**
-- **Quill 8.1.0**
-- **Google Test 1.16.0**
-- **GeographicLib 2.3**
+- **GCC 12**
+- **OpenCV 4.12.0**
+- **PyTorch 2.8.0**
+- **ZED SDK 5.5**
+- **Quill 12.2.2**
+- **Google Test 1.17.0**
+- **GeographicLib 2.5.2**
 - **Git LFS**
 - **And more...**
 
@@ -139,7 +139,7 @@ If you prefer to set up the environment manually, make sure your system has the 
 - **Hardware Requirements**:
 
   - NVIDIA Graphics Card with CUDA support (required for running GPU-accelerated vision processing)
-  - Minimum CUDA version: 12.2 (compatible with the NVIDIA graphics card for GPU computation)
+  - Minimum CUDA version: 12.6 (compatible with the NVIDIA graphics card for GPU computation)
   - NVIDIA Jetson Devices (JetPack SDK required for ARM64 platforms)
 
 - **Operating Systems**:

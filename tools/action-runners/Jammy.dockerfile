@@ -1,5 +1,5 @@
 # Base Image
-FROM ghcr.io/missourimrdt/autonomy-jammy:2024-11-27-23-04-01
+FROM ghcr.io/missourimrdt/autonomy-jammy:latest
 
 # Install Variables
 ARG UBUNTU_MAJOR="22"
@@ -15,7 +15,7 @@ LABEL authors="Missouri S&T Mars Rover Design Team"
 LABEL maintainer="Mars Rover Design Team <marsrover@mst.edu>"
 LABEL org.opencontainers.image.source=https://github.com/missourimrdt/autonomy_software
 LABEL org.opencontainers.image.licenses=GPL-3.0-only
-LABEL org.opencontainers.image.version="v24.5.0"
+LABEL org.opencontainers.image.version="v26.0.0"
 LABEL org.opencontainers.image.description="Docker Image for Ubuntu ${UBUNTU_MAJOR}.${UBUNTU_MINOR} with CUDA ${CUDA_MAJOR}.${CUDA_MINOR}, and Runner ${RUNNER_VERSION}."
 
 RUN apt-get clean && apt-get autoremove && rm -rf /var/lib/apt/lists/*

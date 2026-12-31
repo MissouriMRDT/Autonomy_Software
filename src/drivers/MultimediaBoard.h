@@ -11,6 +11,8 @@
 #ifndef MULTIMEDIABOARD_H
 #define MULTIMEDIABOARD_H
 
+#include <atomic>
+
 /******************************************************************************
  * @brief This class handles communication with the multimedia board on the rover
  *      by sending RoveComm packets over the network.
@@ -125,7 +127,7 @@ class MultimediaBoard
         /////////////////////////////////////////
         // Declare private member variables.
         /////////////////////////////////////////
-        MultimediaBoardLightingState m_eCurrentLightingState;
+        std::atomic<MultimediaBoardLightingState> m_eCurrentLightingState;
         RGB m_stCustomRGBValues;
 };
 #endif
