@@ -184,7 +184,6 @@ namespace statemachine::v2
                     int nTagId              = -1;
                     double dCameraDistanceM = 0.0;
                     double dYawOffsetDeg    = 0.0;
-                    bool bFromRearCam       = false;
                     bool bHasGeolocatedPose = false;
                     geoops::GPSCoordinate stGeolocatedPose{};
                     double dConfidence   = 0.0;
@@ -258,7 +257,7 @@ namespace statemachine::v2
             struct AutoheadTelemetry
             {
                     float fWinchPositionM = 0.0f;
-                    bool bHomeSwitch      = true;
+                    bool bHomeSwitch      = false;
                     bool bContactDetected = false;
                     uint8_t unFaultCode   = 0;
                     bool bFresh           = false;

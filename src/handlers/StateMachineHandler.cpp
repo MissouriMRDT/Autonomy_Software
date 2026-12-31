@@ -15,6 +15,11 @@
 #include "../AutonomyLogging.h"
 #include "../AutonomyNetworking.h"
 
+/// \cond
+#include <cmath>
+
+/// \endcond
+
 #ifndef AUTONOMY_ENABLE_STATE_INJECTION
 #define AUTONOMY_ENABLE_STATE_INJECTION 0
 #endif
@@ -178,6 +183,10 @@ StateMachineHandler::StateMachineHandler() :
         {
             if (m_pMainCam == nullptr || !m_pMainCam->GetCameraIsOpen())
             {
+                std::lock_guard<std::mutex> lk(m_stImuSlot.mu);
+                m_stImuSlot.stLatest  = {};
+                m_stImuSlot.fuPending = {};
+                m_stImuSlot.pBuf.reset();
                 return {};
             }
             // Heap-backed non-blocking request slot avoids stack use-after-return on slow ZED frames.
@@ -334,6 +343,11 @@ void StateMachineHandler::DrainInjectRequests()
 
 void StateMachineHandler::StartStateMachine()
 {
+    const auto eThreadState = this->GetThreadState();
+    if (eThreadState == AutonomyThreadState::eStarting || eThreadState == AutonomyThreadState::eRunning)
+    {
+        return;
+    }
     if (globals::g_pDriveBoard == nullptr || globals::g_pWaypointHandler == nullptr || globals::g_pGeoPlanner == nullptr)
     {
         LOG_ERROR(logging::g_qSharedLogger, "StateMachineHandler: required global service is null; cannot start v2 engine.");

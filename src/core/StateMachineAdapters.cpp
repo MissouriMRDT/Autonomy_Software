@@ -41,17 +41,16 @@ namespace statemachine::v2
         return szClean.empty() ? "snapshot" : szClean;
     }
 
-    IPerceptionService::MarkerDetection PerceptionServiceAdapter::SelectBestMarker(const std::vector<tagdetectutils::ArucoTag>& vTags,
-                                                                                   int nTagId,
-                                                                                   bool bFromRearCam,
-                                                                                   uint64_t ullFrameSeq)
+    IPerceptionService::MarkerDetection PerceptionServiceAdapter::SelectBestMarker(const std::vector<tagdetectutils::ArucoTag>& vTags, int nTagId, uint64_t ullFrameSeq)
     {
         MarkerDetection stBest;
         double dBestDist = std::numeric_limits<double>::max();
         for (const auto& stTag : vTags)
         {
-            const bool bIdMatch = (nTagId < 0) || (stTag.nID == nTagId);
-            if (!bIdMatch || !std::isfinite(stTag.dStraightLineDistance) || stTag.dStraightLineDistance <= 0.0)
+            const bool bIdMatch      = (nTagId < 0) || (stTag.nID == nTagId);
+            const double dConfidence = (stTag.eDetectionMethod == tagdetectutils::TagDetectionMethod::eOpenCV) ? 1.0 : stTag.dConfidence;
+            if (!bIdMatch || !std::isfinite(stTag.dStraightLineDistance) || stTag.dStraightLineDistance <= 0.0 || !std::isfinite(stTag.dYawAngle) ||
+                !std::isfinite(dConfidence))
             {
                 continue;
             }
@@ -59,15 +58,15 @@ namespace statemachine::v2
             {
                 dBestDist               = stTag.dStraightLineDistance;
                 stBest.bDetected        = true;
-                stBest.bFromRearCam     = bFromRearCam;
                 stBest.nTagId           = stTag.nID;
                 stBest.dCameraDistanceM = stTag.dStraightLineDistance;
                 stBest.dYawOffsetDeg    = stTag.dYawAngle;
                 // OpenCV ArUco detections do not populate dConfidence (Torch-only field).
-                stBest.dConfidence        = (stTag.eDetectionMethod == tagdetectutils::TagDetectionMethod::eOpenCV) ? 1.0 : stTag.dConfidence;
+                stBest.dConfidence        = dConfidence;
                 stBest.ullFrameSeq        = ullFrameSeq;
                 stBest.stGeolocatedPose   = stTag.stGeolocatedPosition.GetGPSCoordinate();
-                stBest.bHasGeolocatedPose = (stBest.stGeolocatedPose.dLatitude != 0.0 || stBest.stGeolocatedPose.dLongitude != 0.0);
+                stBest.bHasGeolocatedPose = std::isfinite(stBest.stGeolocatedPose.dLatitude) && std::isfinite(stBest.stGeolocatedPose.dLongitude) &&
+                                            (stBest.stGeolocatedPose.dLatitude != 0.0 || stBest.stGeolocatedPose.dLongitude != 0.0);
             }
         }
         return stBest;
@@ -76,8 +75,7 @@ namespace statemachine::v2
     IPerceptionService::MarkerDetection PerceptionServiceAdapter::FindBestInSlot(const std::shared_ptr<TagDetector>& pDetector,
                                                                                  TagSnapshotSlot& rSlot,
                                                                                  std::atomic<uint64_t>& rSharedSeq,
-                                                                                 int nTagId,
-                                                                                 bool bFromRearCam)
+                                                                                 int nTagId)
     {
         if (pDetector == nullptr || !pDetector->GetIsReady())
         {
@@ -106,7 +104,7 @@ namespace statemachine::v2
             ullFrameSeq = rSlot.ullFrameSeq;
         }
 
-        return SelectBestMarker(vTags, nTagId, bFromRearCam, ullFrameSeq);
+        return SelectBestMarker(vTags, nTagId, ullFrameSeq);
     }
 
     IPerceptionService::MarkerDetection PerceptionServiceAdapter::GetBestTargetMarker(int nTagId) const
@@ -116,15 +114,7 @@ namespace statemachine::v2
             return {};
         }
 
-        const auto stFront =
-            FindBestInSlot(m_pTagHandler->GetTagDetector(TagDetectionHandler::TagDetectors::eHeadMainCam), m_stFrontSlot, m_ullSharedFrameSeq, nTagId, false);
-        const auto stRear = FindBestInSlot(m_pTagHandler->GetTagDetector(TagDetectionHandler::TagDetectors::eRearCam), m_stRearSlot, m_ullSharedFrameSeq, nTagId, true);
-
-        if (stFront.bDetected && stRear.bDetected)
-        {
-            return (stRear.dCameraDistanceM < stFront.dCameraDistanceM) ? stRear : stFront;
-        }
-        return stFront.bDetected ? stFront : stRear;
+        return FindBestInSlot(m_pTagHandler->GetTagDetector(TagDetectionHandler::TagDetectors::eHeadMainCam), m_stFrontSlot, m_ullSharedFrameSeq, nTagId);
     }
 
     IPerceptionService::PersonDetection PerceptionServiceAdapter::GetAstronautDetection() const
@@ -251,6 +241,10 @@ namespace statemachine::v2
 
     void AstronautCommsAdapter::UpdateAstronautGPS(const geoops::GPSCoordinate& stCoord)
     {
+        if (!std::isfinite(stCoord.dLatitude) || !std::isfinite(stCoord.dLongitude) || !std::isfinite(stCoord.dAltitude))
+        {
+            return;
+        }
         std::lock_guard<std::mutex> lkComms(m_muComms);
         m_optAstronautGps = stCoord;
     }

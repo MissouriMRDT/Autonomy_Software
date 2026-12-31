@@ -119,11 +119,12 @@ namespace statemachine::v2
 
     bool AutoheadDriver::IsTimestampFreshLocked(double dTimestampS) const
     {
-        if (dTimestampS < 0.0)
+        if (!std::isfinite(dTimestampS) || dTimestampS < 0.0)
         {
             return false;
         }
-        return (m_rClock.NowSeconds() - dTimestampS) <= autohead_detail::TELEM_STALE_TIMEOUT_S;
+        const double dAgeS = m_rClock.NowSeconds() - dTimestampS;
+        return std::isfinite(dAgeS) && (dAgeS >= 0.0) && (dAgeS <= autohead_detail::TELEM_STALE_TIMEOUT_S);
     }
 
     template<typename T>
@@ -235,6 +236,10 @@ namespace statemachine::v2
 
     void AutoheadDriver::OnWinchPositionSample(float fDepthM)
     {
+        if (!std::isfinite(fDepthM))
+        {
+            return;
+        }
         std::lock_guard<std::mutex> lkState(m_muState);
         m_stTelemetry.fWinchPositionM = fDepthM;
         m_dLastPosTimeS               = m_rClock.NowSeconds();
@@ -247,10 +252,10 @@ namespace statemachine::v2
             std::lock_guard<std::mutex> lkState(m_muState);
             m_stTelemetry.bHomeSwitch = bHome;
             m_dLastHomeTimeS          = m_rClock.NowSeconds();
-            if (bHome && m_bStowing.exchange(false))
+            if (bHome)
             {
                 m_bStowFault.store(false);
-                bStopWinch = true;
+                bStopWinch = m_bStowing.exchange(false);
             }
         }
         if (bStopWinch)

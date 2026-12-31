@@ -204,3 +204,63 @@ TEST_F(GiveSubStateTest, NonInjectedPickWaitsFullDropConfirmTimeout)
     stCtrl.Tick();
     EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_MissionComplete);
 }
+
+TEST_F(GiveSubStateTest, GestureDebounceResetsOutOfRangeReassertsOpenClampsPostSettleAndInjectsDroppingPick)
+{
+    FakeDriveService stDrive;
+    FakePoseService stPose;
+    FakePerceptionService stPerception;
+    FakeSafetyService stSafety;
+    FakeAutoheadService stAutohead;
+    FakeAstronautCommsService stComms;
+    FakeLightingService stLighting;
+    FakePathExecutor stExec;
+    FakeClock stClock;
+    FakeEventDispatcher stDispatch;
+
+    stPose.stSnapshot.stPose      = geoops::RoverPose(geoops::GPSCoordinate(37.9500, -91.7700), 0.0);
+    stPose.stSnapshot.bGpsHealthy = true;
+
+    AstronautMissionController stCtrl(stDrive, stPose, stPerception, stSafety, stAutohead, stComms, stLighting, stExec, stClock, stDispatch);
+    stCtrl.Reset();
+    ASSERT_TRUE(stCtrl.JumpToSubState(static_cast<uint8_t>(AstronautSubState::Sub_AwaitingGive)));
+
+    // 2 frames in range -> step out of range -> return: must require 3 fresh frames.
+    stPerception.stPerson.bDetected   = true;
+    stPerception.stPerson.dDistanceM  = 2.5;
+    stPerception.stPerson.unPoseClass = static_cast<uint8_t>(AstronautPoseGesture::HANDS_FORWARD);
+    stPerception.stPerson.dConfidence = 0.95;
+    stPerception.stPerson.ullFrameSeq = 1;
+    stCtrl.Tick();
+    stPerception.stPerson.ullFrameSeq = 2;
+    stCtrl.Tick();
+    ASSERT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_AwaitingGive);
+
+    stPerception.stPerson.dDistanceM  = 5.0;
+    stPerception.stPerson.ullFrameSeq = 3;
+    stCtrl.Tick();
+
+    stPerception.stPerson.dDistanceM  = 2.5;
+    stPerception.stPerson.ullFrameSeq = 4;
+    stCtrl.Tick();
+    EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_AwaitingGive);
+
+    // Trigger drop via command, verify SetGripperClosed(false) re-asserted and single 1.5 s jump does not double-credit pre-settle time.
+    stComms.qCommands.push_back(static_cast<uint8_t>(AstronautCommand::CMD_GIVE));
+    stCtrl.Tick();
+    ASSERT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_DroppingPick);
+
+    stAutohead.bGripperClosed             = true;
+    stPerception.stDownwardPick.bDetected = false;
+    stClock.Advance(constants::DROP_SETTLE_TIME_S + 0.5);
+    stCtrl.Tick();
+    EXPECT_FALSE(stAutohead.bGripperClosed);
+    EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_DroppingPick);
+
+    // JumpToSubState(Sub_DroppingPick) marks m_bInjectedPick = true (completes at DROP_INJECT_TIMEOUT_S).
+    ASSERT_TRUE(stCtrl.JumpToSubState(static_cast<uint8_t>(AstronautSubState::Sub_DroppingPick)));
+    stPerception.stDownwardPick.bDetected = true;
+    stClock.Advance(constants::DROP_INJECT_TIMEOUT_S + 0.1);
+    stCtrl.Tick();
+    EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_MissionComplete);
+}

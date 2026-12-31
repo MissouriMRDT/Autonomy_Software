@@ -9,6 +9,7 @@
 
 /// \cond
 #include <algorithm>
+#include <cmath>
 
 /// \endcond
 
@@ -122,14 +123,24 @@ namespace statemachine::v2
                 m_rDispatcher.EnqueueEvent(Event::eVerifyingFailed);
                 return;
             }
+            m_dCloseInS += dDtS;
             if (!stPose.bGpsHealthy)
+            {
+                m_rDrive.Stop();
+                if (m_dCloseInS >= constants::VERIFY_CLOSE_IN_TIMEOUT_S)
+                {
+                    ApplyStationaryProfile();
+                    m_rDispatcher.EnqueueEvent(Event::eVerifyingFailed);
+                }
+                return;
+            }
+            const auto stMeas   = geoops::CalculateGeoMeasurement(stPose.stPose.GetGPSCoordinate(), m_stGoalWaypoint.GetGPSCoordinate());
+            const double dDistM = stMeas.dDistanceMeters;
+            if (!std::isfinite(dDistM))
             {
                 m_rDrive.Stop();
                 return;
             }
-            m_dCloseInS += dDtS;
-            const auto stMeas   = geoops::CalculateGeoMeasurement(stPose.stPose.GetGPSCoordinate(), m_stGoalWaypoint.GetGPSCoordinate());
-            const double dDistM = stMeas.dDistanceMeters;
             if (dDistM <= RTK_CLOSE_IN_STOP_M || (m_dCloseInS >= constants::VERIFY_CLOSE_IN_TIMEOUT_S && dDistM <= constants::VERIFY_POSITION_TOLERANCE_M))
             {
                 m_rDrive.Stop();
@@ -154,7 +165,11 @@ namespace statemachine::v2
         m_rDrive.Stop();
         if (stPose.bGpsHealthy)
         {
-            m_vCheckPoints.push_back(stPose.stPose.GetGPSCoordinate());
+            const auto stCoord = stPose.stPose.GetGPSCoordinate();
+            if (std::isfinite(stCoord.dLatitude) && std::isfinite(stCoord.dLongitude))
+            {
+                m_vCheckPoints.push_back(stCoord);
+            }
         }
         m_dSampleElapsedS += dDtS;
         if (m_dSampleElapsedS < constants::VERIFY_POSITION_SAMPLE_TIME_S)
@@ -164,15 +179,8 @@ namespace statemachine::v2
 
         if (m_vCheckPoints.empty())
         {
-            if (stPose.bGpsHealthy)
-            {
-                m_vCheckPoints.push_back(stPose.stPose.GetGPSCoordinate());
-            }
-            else
-            {
-                m_rDispatcher.EnqueueEvent(Event::eVerifyingFailed);
-                return;
-            }
+            m_rDispatcher.EnqueueEvent(Event::eVerifyingFailed);
+            return;
         }
 
         double dSumLat = 0.0;
@@ -184,6 +192,11 @@ namespace statemachine::v2
         }
         const geoops::GPSCoordinate stAvg(dSumLat / static_cast<double>(m_vCheckPoints.size()), dSumLon / static_cast<double>(m_vCheckPoints.size()));
         const double dDistM = geoops::CalculateGeoMeasurement(stAvg, m_stGoalWaypoint.GetGPSCoordinate()).dDistanceMeters;
+        if (!std::isfinite(dDistM))
+        {
+            m_rDispatcher.EnqueueEvent(Event::eVerifyingFailed);
+            return;
+        }
 
         if (dDistM <= constants::VERIFY_MARKER_MAX_BUMPER_DIST_M || (!stPose.bHasRtkFix && dDistM <= constants::VERIFY_POSITION_TOLERANCE_M))
         {

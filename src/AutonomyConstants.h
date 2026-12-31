@@ -426,7 +426,6 @@ namespace constants
     // URC 2027 State Machine Redesign Constants (legacy constants kept until cutover).
     extern const bool ENABLE_STATE_INJECTION;
     extern const double CAMERA_TO_FRONT_BUMPER_OFFSET_M;
-    extern const double CAMERA_TO_REAR_BUMPER_OFFSET_M;
     extern const double NAVIGATING_REACHED_GOAL_RADIUS_NAV_M;
     extern const double NAVIGATING_REACHED_GOAL_RADIUS_MARKER_M;
     extern const double NAVIGATING_REACHED_GOAL_RADIUS_ASTRONAUT_M;

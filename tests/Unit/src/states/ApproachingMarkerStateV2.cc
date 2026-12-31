@@ -11,6 +11,7 @@
 
 /// \cond
 #include <gtest/gtest.h>
+#include <limits>
 
 /// \endcond
 
@@ -25,7 +26,7 @@ class ApproachingMarkerStateV2Test : public TestingBase<ApproachingMarkerStateV2
         void TestTeardown() override {}
 };
 
-TEST_F(ApproachingMarkerStateV2Test, BumperOffsetZeroDepthRearCamAndStuck)
+TEST_F(ApproachingMarkerStateV2Test, FrontZedBumperOffsetPostMaskObstacleStopAndStuck)
 {
     FakeWaypointService stWaypoints;
     FakePoseService stPose;
@@ -45,19 +46,40 @@ TEST_F(ApproachingMarkerStateV2Test, BumperOffsetZeroDepthRearCamAndStuck)
     stApproach.Enter();
 
     // Zero depth treated as invalid, never arrived.
-    stPerception.stMarker = {true, 4, 0.0, 0.0, false, false, {}, 0.9, 1, 0.0};
+    stPerception.stMarker = {true, 4, 0.0, 0.0, false, {}, 0.9, 1, 0.0};
     stApproach.Run();
     EXPECT_TRUE(stDispatch.vInternal.empty());
 
-    // Rear cam dead behind facing 0 deg -> travel direction must be 180 deg with bBackwards == true.
-    stPerception.stMarker = {true, 4, 3.0, 0.0, true, false, {}, 0.9, 2, 0.0};
+    // Front ZED always approaches forward (bBackwards == false) and masks geolocated post.
+    const geoops::GPSCoordinate stPost(37.95002, -91.77);
+    stPerception.stMarker = {true, 4, 3.0, 10.0, true, stPost, 0.9, 2, 0.0};
     stApproach.Run();
-    EXPECT_TRUE(stDrive.stLastHeadingCmd.bBackwards);
-    EXPECT_NEAR(stDrive.stLastHeadingCmd.dGoalHeadingDeg, 180.0, 1e-6);
+    EXPECT_FALSE(stDrive.stLastHeadingCmd.bBackwards);
+    EXPECT_NEAR(stDrive.stLastHeadingCmd.dGoalHeadingDeg, 10.0, 1e-6);
+    EXPECT_TRUE(stSafety.stLastProfile.bHasMaskedTarget);
+    EXPECT_DOUBLE_EQ(stSafety.stLastProfile.dTargetMaskRadiusM, 1.0);
+
+    // Coasting while blocked by an obstacle must stop and NOT falsely emit eStuck after >8 s.
+    stPerception.stMarker.bDetected = false;
+    stSafety.bObstacleBlocked       = true;
+    stApproach.Run();
+    stClock.Advance(constants::APPROACH_MARKER_STUCK_CHECK_INTERVAL + 0.5);
+    for (int i = 0; i < constants::APPROACH_MARKER_STUCK_CHECK_ATTEMPTS + 2; ++i)
+    {
+        stApproach.Run();
+        stClock.Advance(constants::APPROACH_MARKER_STUCK_CHECK_INTERVAL + 0.5);
+    }
+    for (const Event eEvt : stDispatch.vInternal)
+    {
+        EXPECT_NE(eEvt, Event::eStuck);
+    }
 
     // 1.65 m - 0.80 m front offset = 0.85 m -> arrived.
-    stPerception.stMarker = {true, 4, 1.65, 0.0, false, false, {}, 0.9, 3, 0.0};
+    stSafety.bObstacleBlocked = false;
+    stDispatch.vInternal.clear();
+    stPerception.stMarker = {true, 4, 1.65, 0.0, false, {}, 0.9, 3, 0.0};
     stApproach.Run();
+    ASSERT_FALSE(stDispatch.vInternal.empty());
     EXPECT_EQ(stDispatch.vInternal.back(), Event::eReachedMarker);
 
     EXPECT_EQ(stApproach.TriggerEvent(Event::eStuck), States::eStuck);

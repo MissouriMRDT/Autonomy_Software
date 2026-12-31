@@ -59,20 +59,25 @@ namespace statemachine::v2
             m_rDriveBoard.SendStop();
             return;
         }
-        if (!std::isfinite(stTwist.dVxMps) || !std::isfinite(stTwist.dOmegaRadPerSec) || !std::isfinite(dMaxEffort))
+        if (!std::isfinite(stTwist.dVxMps) || !std::isfinite(stTwist.dVyMps) || !std::isfinite(stTwist.dOmegaRadPerSec) || !std::isfinite(dMaxEffort))
         {
             m_rDriveBoard.SendStop();
             return;
         }
-        const double dCappedMax = (dMaxEffort > 0.0) ? ApplyImuOutageCap(dMaxEffort) : 0.0;
+        const double dCappedMax = (dMaxEffort > 0.0) ? std::min(1.0, ApplyImuOutageCap(dMaxEffort)) : 0.0;
         const double dHalfTrack = 0.5 * constants::DIFF_DRIVE_TRACK_WIDTH_M;
         // ROS REP-103: +vx forward, +omega CCW -> right wheel faster than left wheel.
         const double dLeftMps  = stTwist.dVxMps - stTwist.dOmegaRadPerSec * dHalfTrack;
         const double dRightMps = stTwist.dVxMps + stTwist.dOmegaRadPerSec * dHalfTrack;
+        if (!std::isfinite(dLeftMps) || !std::isfinite(dRightMps) || constants::DIFF_DRIVE_MAX_SPEED_MPS <= 0.0)
+        {
+            m_rDriveBoard.SendStop();
+            return;
+        }
 
-        double dLeftEffort     = dLeftMps / constants::DIFF_DRIVE_MAX_SPEED_MPS;
-        double dRightEffort    = dRightMps / constants::DIFF_DRIVE_MAX_SPEED_MPS;
-        const double dMaxMag   = std::max(std::abs(dLeftEffort), std::abs(dRightEffort));
+        double dLeftEffort   = dLeftMps / constants::DIFF_DRIVE_MAX_SPEED_MPS;
+        double dRightEffort  = dRightMps / constants::DIFF_DRIVE_MAX_SPEED_MPS;
+        const double dMaxMag = std::max(std::abs(dLeftEffort), std::abs(dRightEffort));
         if (dMaxMag > dCappedMax && dMaxMag > 0.0)
         {
             const double dScale = dCappedMax / dMaxMag;

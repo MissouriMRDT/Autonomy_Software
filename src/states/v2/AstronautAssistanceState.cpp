@@ -43,6 +43,9 @@ namespace statemachine::v2
     {
         if (!m_rAutohead.IsStowed())
         {
+            LOG_WARNING(logging::g_qSharedLogger, "AstronautAssistanceState: Resume() gated while autohead not stowed; requesting safe stow.");
+            m_rAutohead.StartSafeStow();
+            m_Controller.RefreshOnStowWait();
             return;
         }
         m_Controller.OnResume();

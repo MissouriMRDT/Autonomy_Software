@@ -32,7 +32,8 @@ namespace statemachine::v2
                        IEventDispatcher& rDispatcher,
                        bool bAstronautContext    = false,
                        int nLocationEpisodeCount = 0,
-                       States eParentState       = States::eNavigating);
+                       States eParentState       = States::eNavigating,
+                       ISafetyService* pSafety   = nullptr);
 
             void Enter() override;
             void Pause() override;
@@ -56,12 +57,15 @@ namespace statemachine::v2
             IPathExecutor& m_rPathExecutor;
             IClock& m_rClock;
             IEventDispatcher& m_rDispatcher;
+            ISafetyService* m_pSafety;
 
             bool m_bAstronautContext;
             int m_nLocationEpisodeCount;
             States m_eParentState;
 
             geoops::RoverPose m_stOriginalPose;
+            bool m_bHasOriginalPose      = false;
+            bool m_bObstacleCommitted    = false;
             double m_dOriginalHeadingDeg = 0.0;
             AttemptType m_eAttemptType   = AttemptType::eReverseStraight;
             double m_dAlignStartS        = 0.0;

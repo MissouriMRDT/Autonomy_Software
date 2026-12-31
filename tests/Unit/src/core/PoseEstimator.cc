@@ -13,6 +13,7 @@
 #include <atomic>
 #include <cmath>
 #include <gtest/gtest.h>
+#include <limits>
 #include <thread>
 
 /// \endcond
@@ -231,4 +232,77 @@ TEST_F(PoseEstimatorTest, ZedCloseAndReopenWithStaleSampleReportsUnhealthy)
     stImu.bZedOpen     = true;
     stImu.bFreshSample = false;
     EXPECT_FALSE(stEstimator.GetPose().bImuHealthy);
+}
+
+TEST_F(PoseEstimatorTest, Rev1UnknownFixTypeUsesAccuracyAndAgeGuards)
+{
+    FakeClock stClock;
+    PoseEstimator::NavSample stNav;
+    stNav.stGps      = geoops::GPSCoordinate(37.95, -91.77, 0.0, 0.05, 0.05, 0.0, 0.0, geoops::PositionFixType::eUNKNOWN);
+    stNav.dGpsAgeSec = 0.1;
+
+    PoseEstimator stEstimator(stClock, [&]() { return stNav; }, []() { return PoseEstimator::ImuSample{}; }, true);
+    auto stSnap = stEstimator.GetPose();
+    EXPECT_TRUE(stSnap.bGpsHealthy);
+    EXPECT_TRUE(stSnap.bHasRtkFix);
+
+    stNav.stGps.d2DAccuracy = 1.5;
+    stSnap                  = stEstimator.GetPose();
+    EXPECT_TRUE(stSnap.bGpsHealthy);
+    EXPECT_FALSE(stSnap.bHasRtkFix);
+
+    stNav.stGps.d2DAccuracy = -1.0;
+    stSnap                  = stEstimator.GetPose();
+    EXPECT_FALSE(stSnap.bGpsHealthy);
+    EXPECT_FALSE(stSnap.bHasRtkFix);
+
+    stNav.stGps.d2DAccuracy = constants::GPS_MAX_HEALTHY_2D_ACCURACY_M + 0.5;
+    EXPECT_FALSE(stEstimator.GetPose().bGpsHealthy);
+
+    stNav.stGps.d2DAccuracy = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(stEstimator.GetPose().bGpsHealthy);
+
+    stNav.stGps.d2DAccuracy = 0.5;
+    stNav.dGpsAgeSec        = constants::GPS_STALE_TIMEOUT_S + 0.1;
+    EXPECT_FALSE(stEstimator.GetPose().bGpsHealthy);
+
+    stNav.dGpsAgeSec = -0.1;
+    EXPECT_FALSE(stEstimator.GetPose().bGpsHealthy);
+}
+
+TEST_F(PoseEstimatorTest, RealignsAcrossZeroThreeSixtyAndIgnoresNonFiniteYaw)
+{
+    FakeClock stClock;
+    PoseEstimator::NavSample stNav;
+    stNav.stGps                = geoops::GPSCoordinate(37.95, -91.77, 0.0, 0.05, 0.05, 0.0, 0.0, geoops::PositionFixType::eUNKNOWN);
+    stNav.dHeadingDeg          = 350.0;
+    stNav.dVelocityMps         = 1.5;
+    stNav.dAngularVelDegPerSec = 0.0;
+    stNav.dGpsAgeSec           = 0.1;
+
+    PoseEstimator::ImuSample stImu;
+    stImu.bZedOpen      = true;
+    stImu.bFreshSample  = true;
+    stImu.dYawDeg       = 10.0;
+    stImu.dTimestampSec = 0.0;
+
+    PoseEstimator stEstimator(stClock, [&]() { return stNav; }, [&]() { return stImu; }, false);
+    // Offset = 350 - 10 = 340 deg; turning with raw yaw 25 deg gives (25 + 340) % 360 = 5 deg.
+    EXPECT_NEAR(stEstimator.GetPose().stPose.GetCompassHeading(), 350.0, 1e-6);
+
+    stNav.dAngularVelDegPerSec = 20.0;
+    stNav.dHeadingDeg          = 120.0;
+    stImu.dYawDeg              = 25.0;
+    stImu.dTimestampSec        = stClock.NowSeconds();
+    EXPECT_NEAR(stEstimator.GetPose().stPose.GetCompassHeading(), 5.0, 1e-6);
+
+    // Non-finite ZED yaw must fall back to NavBoard heading without corrupting the stored 340 deg offset.
+    stImu.dYawDeg = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_NEAR(stEstimator.GetPose().stPose.GetCompassHeading(), 120.0, 1e-6);
+
+    stImu.dYawDeg = std::numeric_limits<double>::infinity();
+    EXPECT_NEAR(stEstimator.GetPose().stPose.GetCompassHeading(), 120.0, 1e-6);
+
+    stImu.dYawDeg = 25.0;
+    EXPECT_NEAR(stEstimator.GetPose().stPose.GetCompassHeading(), 5.0, 1e-6);
 }

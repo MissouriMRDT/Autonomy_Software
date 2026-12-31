@@ -10,7 +10,10 @@
 #include "../fakes/StateMachineFakes.hpp"
 
 /// \cond
+#include <atomic>
 #include <gtest/gtest.h>
+#include <limits>
+#include <thread>
 
 /// \endcond
 
@@ -182,4 +185,88 @@ TEST_F(NavigationExecutorTest, MacroReplanWithEmptyLocalObstaclesForcesReplanAnd
     const auto stOut                    = m_pExec->Step(m_Pose.stSnapshot, 0.5);
     EXPECT_EQ(m_Planner.nCallCount, 2);
     EXPECT_FALSE(stOut.bHasPath);    // Must not return stale pre-replan command.
+}
+
+TEST_F(NavigationExecutorTest, FiltersNonFiniteAndNegativeRadiusObstacles)
+{
+    const geoops::Waypoint stGoal(geoops::GPSCoordinate(37.951, -91.77), geoops::WaypointType::eNavigationWaypoint, 2.0);
+    const geoops::GPSCoordinate stFar(37.955, -91.775);
+    m_Waypoints.AddObstacle(geoops::Waypoint(stFar, geoops::WaypointType::eObstacleWaypoint, std::numeric_limits<double>::quiet_NaN()));
+    m_Waypoints.AddObstacle(geoops::Waypoint(stFar, geoops::WaypointType::eObstacleWaypoint, -1.0));
+    m_Waypoints.AddObstacle(geoops::Waypoint(geoops::GPSCoordinate(std::numeric_limits<double>::quiet_NaN(), -91.775), geoops::WaypointType::eObstacleWaypoint, 1.0));
+    m_Waypoints.AddObstacle(geoops::Waypoint(stFar, geoops::WaypointType::eObstacleWaypoint, 2.0));
+
+    ASSERT_TRUE(m_pExec->PlanToGoal(stGoal));
+    ASSERT_EQ(m_Planner.vLastObstacles.size(), 1u);
+    EXPECT_DOUBLE_EQ(m_Planner.vLastObstacles[0].GetGPSCoordinate().dLatitude, stFar.dLatitude);
+}
+
+TEST_F(NavigationExecutorTest, MacroReplanCommitsObstacleAndReportsFailure)
+{
+    const geoops::Waypoint stGoal(geoops::GPSCoordinate(37.951, -91.77), geoops::WaypointType::eNavigationWaypoint, 2.0);
+    ASSERT_TRUE(m_pExec->PlanToGoal(stGoal));
+
+    const geoops::Waypoint stLocalObs(geoops::GPSCoordinate(37.9505, -91.77), geoops::WaypointType::eObstacleWaypoint, 1.5);
+    m_Safety.vLocalObstacles.push_back(stLocalObs);
+    m_Follower.stNext.bHasPath          = true;
+    m_Follower.stNext.bReachedPathEnd   = false;
+    m_Follower.stNext.dCrossTrackErrorM = constants::MACRO_REPLAN_CROSS_TRACK_M + 1.0;
+    m_Planner.vReturnPath.clear();
+
+    const auto stOut = m_pExec->Step(m_Pose.stSnapshot, 0.5);
+    EXPECT_EQ(m_Planner.nCallCount, 2);
+    EXPECT_TRUE(stOut.bReplanFailed);
+    EXPECT_EQ(m_Waypoints.GetObstacles().size(), 1u);
+    EXPECT_EQ(m_Planner.vLastObstacles.size(), 1u);
+}
+
+TEST_F(NavigationExecutorTest, AstronautMaskAndNonFiniteStepInputsStaySafe)
+{
+    const geoops::Waypoint stAstro(geoops::GPSCoordinate(37.9500, -91.7700), geoops::WaypointType::eAstronautWaypoint, 2.0);
+    m_Pose.stSnapshot.stPose = geoops::RoverPose(geoops::GPSCoordinate(37.9500, -91.7700), 0.0);
+    ASSERT_TRUE(m_pExec->PlanToGoal(stAstro));
+
+    m_Follower.stNext.bHasPath          = true;
+    m_Follower.stNext.bReachedPathEnd   = false;
+    m_Follower.stNext.dCrossTrackErrorM = std::numeric_limits<double>::infinity();
+    EXPECT_TRUE(m_pExec->Step(m_Pose.stSnapshot, 0.5).bHasPath);
+    EXPECT_EQ(m_Planner.nCallCount, 1);
+
+    // Outside mask: non-finite CTE must not trigger replan, and NaN velocity must not clear an active stall timer.
+    const geoops::Waypoint stNav(geoops::GPSCoordinate(37.9510, -91.7700), geoops::WaypointType::eNavigationWaypoint, 2.0);
+    ASSERT_TRUE(m_pExec->PlanToGoal(stNav));
+    m_Pose.stSnapshot.dVelocityMps = 0.0;
+    EXPECT_TRUE(m_pExec->Step(m_Pose.stSnapshot, 0.5).bHasPath);    // Starts stall timer.
+
+    m_Clock.Advance(constants::MACRO_REPLAN_STALL_TIME_S + 0.5);
+    m_Pose.stSnapshot.dVelocityMps = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_TRUE(m_pExec->Step(m_Pose.stSnapshot, 0.5).bHasPath);
+    EXPECT_EQ(m_Planner.nCallCount, 2);    // Stall timer preserved, not cleared or tripped by NaN.
+
+    m_Pose.stSnapshot.dVelocityMps = 0.0;
+    EXPECT_FALSE(m_pExec->Step(m_Pose.stSnapshot, 0.5).bHasPath);
+    EXPECT_EQ(m_Planner.nCallCount, 3);    // Resumed stall timer triggers replan.
+}
+
+TEST_F(NavigationExecutorTest, ConcurrentSnapshotReadDuringPlan)
+{
+    const geoops::Waypoint stGoal(geoops::GPSCoordinate(37.951, -91.77), geoops::WaypointType::eNavigationWaypoint, 2.0);
+    std::atomic<bool> bStop{false};
+    std::thread thReader(
+        [&]()
+        {
+            while (!bStop.load())
+            {
+                const auto vSnap = m_pExec->GetActivePathSnapshot();
+                EXPECT_TRUE(vSnap.empty() || vSnap.size() == 2u);
+            }
+        });
+
+    for (int i = 0; i < 50; ++i)
+    {
+        EXPECT_TRUE(m_pExec->PlanToGoal(stGoal));
+        m_pExec->Reset();
+    }
+    bStop = true;
+    thReader.join();
 }

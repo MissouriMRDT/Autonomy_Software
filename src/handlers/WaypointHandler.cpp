@@ -222,6 +222,7 @@ void WaypointHandler::AddObstacle(const geoops::Waypoint& stWaypoint)
     std::unique_lock<std::shared_mutex> lkObjectListLock(m_muObstaclesMutex);
     // Add obstacle waypoint to end of member variable vector.
     m_vPermanentObstacles.emplace_back(stWaypoint);
+    m_ullObstacleRevision.fetch_add(1, std::memory_order_release);
 }
 
 /******************************************************************************
@@ -242,6 +243,7 @@ void WaypointHandler::AddObstacle(const geoops::GPSCoordinate& stLocation, const
     std::unique_lock<std::shared_mutex> lkObjectListLock(m_muObstaclesMutex);
     // Add waypoint to end of member variable vector.
     m_vPermanentObstacles.emplace_back(stTempWaypoint);
+    m_ullObstacleRevision.fetch_add(1, std::memory_order_release);
 }
 
 /******************************************************************************
@@ -262,6 +264,7 @@ void WaypointHandler::AddObstacle(const geoops::UTMCoordinate& stLocation, const
     std::unique_lock<std::shared_mutex> lkObjectListLock(m_muObstaclesMutex);
     // Add waypoint to end of member variable vector.
     m_vPermanentObstacles.emplace_back(stTempWaypoint);
+    m_ullObstacleRevision.fetch_add(1, std::memory_order_release);
 }
 
 /******************************************************************************
@@ -379,6 +382,7 @@ void WaypointHandler::DeleteObstacle(const long unsigned int nIndex)
     if (nIndex < m_vPermanentObstacles.size())
     {
         m_vPermanentObstacles.erase(m_vPermanentObstacles.begin() + nIndex);
+        m_ullObstacleRevision.fetch_add(1, std::memory_order_release);
     }
     else
     {
@@ -403,7 +407,12 @@ void WaypointHandler::DeleteObstacle(const geoops::Waypoint& stWaypoint)
     // Acquire a write lock on the obstacle vector.
     std::unique_lock<std::shared_mutex> lkObjectListLock(m_muObstaclesMutex);
     // Delete any waypoint matching the given one from the list.
-    m_vPermanentObstacles.erase(std::remove(m_vPermanentObstacles.begin(), m_vPermanentObstacles.end(), stWaypoint), m_vPermanentObstacles.end());
+    const auto itNewEnd = std::remove(m_vPermanentObstacles.begin(), m_vPermanentObstacles.end(), stWaypoint);
+    if (itNewEnd != m_vPermanentObstacles.end())
+    {
+        m_vPermanentObstacles.erase(itNewEnd, m_vPermanentObstacles.end());
+        m_ullObstacleRevision.fetch_add(1, std::memory_order_release);
+    }
 }
 
 /******************************************************************************
@@ -420,10 +429,14 @@ void WaypointHandler::DeleteObstacle(const geoops::GPSCoordinate& stLocation)
     // Acquire a write lock on the obstacle vector.
     std::unique_lock<std::shared_mutex> lkObjectListLock(m_muObstaclesMutex);
     // Delete any waypoint matching the given location from the list.
-    m_vPermanentObstacles.erase(std::remove_if(m_vPermanentObstacles.begin(),
-                                               m_vPermanentObstacles.end(),
-                                               [stLocation](const geoops::Waypoint& stWaypoint) { return stWaypoint.GetGPSCoordinate() == stLocation; }),
-                                m_vPermanentObstacles.end());
+    const auto itNewEnd = std::remove_if(m_vPermanentObstacles.begin(),
+                                         m_vPermanentObstacles.end(),
+                                         [stLocation](const geoops::Waypoint& stWaypoint) { return stWaypoint.GetGPSCoordinate() == stLocation; });
+    if (itNewEnd != m_vPermanentObstacles.end())
+    {
+        m_vPermanentObstacles.erase(itNewEnd, m_vPermanentObstacles.end());
+        m_ullObstacleRevision.fetch_add(1, std::memory_order_release);
+    }
 }
 
 /******************************************************************************
@@ -440,10 +453,14 @@ void WaypointHandler::DeleteObstacle(const geoops::UTMCoordinate& stLocation)
     // Acquire a write lock on the obstacle vector.
     std::unique_lock<std::shared_mutex> lkObjectListLock(m_muObstaclesMutex);
     // Delete any waypoint matching the given location from the list.
-    m_vPermanentObstacles.erase(std::remove_if(m_vPermanentObstacles.begin(),
-                                               m_vPermanentObstacles.end(),
-                                               [stLocation](const geoops::Waypoint& stWaypoint) { return stWaypoint.GetUTMCoordinate() == stLocation; }),
-                                m_vPermanentObstacles.end());
+    const auto itNewEnd = std::remove_if(m_vPermanentObstacles.begin(),
+                                         m_vPermanentObstacles.end(),
+                                         [stLocation](const geoops::Waypoint& stWaypoint) { return stWaypoint.GetUTMCoordinate() == stLocation; });
+    if (itNewEnd != m_vPermanentObstacles.end())
+    {
+        m_vPermanentObstacles.erase(itNewEnd, m_vPermanentObstacles.end());
+        m_ullObstacleRevision.fetch_add(1, std::memory_order_release);
+    }
 }
 
 /******************************************************************************
@@ -488,7 +505,11 @@ void WaypointHandler::ClearObstacles()
     // Acquire a write lock on the path unordered map.
     std::unique_lock<std::shared_mutex> lkObstaclesLock(m_muObstaclesMutex);
     // Clear the obstacle vector.
-    m_vPermanentObstacles.clear();
+    if (!m_vPermanentObstacles.empty())
+    {
+        m_vPermanentObstacles.clear();
+        m_ullObstacleRevision.fetch_add(1, std::memory_order_release);
+    }
 }
 
 /******************************************************************************
@@ -731,6 +752,12 @@ int WaypointHandler::GetObstaclesCount()
  ******************************************************************************/
 void WaypointHandler::AddPositionLegCallback(const rovecomm::RoveCommPacket<double>& stPacket)
 {
+    if (stPacket.vData.size() < 3 || !std::isfinite(stPacket.vData[0]) || !std::isfinite(stPacket.vData[1]) || !std::isfinite(stPacket.vData[2]))
+    {
+        LOG_WARNING(logging::g_qSharedLogger, "Ignoring malformed ADDPOSITIONLEG packet (size {}).", stPacket.vData.size());
+        return;
+    }
+
     // Create new waypoint struct with data from the RoveComm packet.
     geoops::Waypoint stNavWaypoint(geoops::GPSCoordinate(stPacket.vData[0], stPacket.vData[1]), geoops::WaypointType::eNavigationWaypoint, 0.0, stPacket.vData[2]);
 
@@ -759,6 +786,13 @@ void WaypointHandler::AddPositionLegCallback(const rovecomm::RoveCommPacket<doub
  ******************************************************************************/
 void WaypointHandler::AddMarkerLegCallback(const rovecomm::RoveCommPacket<double>& stPacket)
 {
+    if (stPacket.vData.size() < 4 || !std::isfinite(stPacket.vData[0]) || !std::isfinite(stPacket.vData[1]) || !std::isfinite(stPacket.vData[2]) ||
+        !std::isfinite(stPacket.vData[3]))
+    {
+        LOG_WARNING(logging::g_qSharedLogger, "Ignoring malformed ADDMARKERLEG packet (size {}).", stPacket.vData.size());
+        return;
+    }
+
     // Create instance variables.
     int nMarkerID  = stPacket.vData[2];
     double dRadius = stPacket.vData[3];
@@ -821,6 +855,12 @@ void WaypointHandler::AddObjectLegCallback(const rovecomm::RoveCommPacket<double
  ******************************************************************************/
 void WaypointHandler::AddObstacleCallback(const rovecomm::RoveCommPacket<double>& stPacket)
 {
+    if (stPacket.vData.size() < 3 || !std::isfinite(stPacket.vData[0]) || !std::isfinite(stPacket.vData[1]) || !std::isfinite(stPacket.vData[2]))
+    {
+        LOG_WARNING(logging::g_qSharedLogger, "Ignoring malformed ADDOBSTACLE packet (size {}).", stPacket.vData.size());
+        return;
+    }
+
     // Create instance variables.
     double dRadius = stPacket.vData[2];
 
@@ -845,6 +885,7 @@ void WaypointHandler::AddObstacleCallback(const rovecomm::RoveCommPacket<double>
     std::unique_lock<std::shared_mutex> lkObstaclesLock(m_muObstaclesMutex);
     // Queue obstacle.
     m_vPermanentObstacles.emplace_back(stObstacleWaypoint);
+    m_ullObstacleRevision.fetch_add(1, std::memory_order_release);
     const size_t siTotalObstacles = m_vPermanentObstacles.size();
     // Unlock mutex.
     lkObstaclesLock.unlock();
@@ -898,7 +939,11 @@ void WaypointHandler::ClearObstaclesCallback(const rovecomm::RoveCommPacket<uint
     // Acquire write lock for obstacle vector.
     std::unique_lock<std::shared_mutex> lkObstaclesLock(m_muObstaclesMutex);
     // Clear obstacles queue.
-    m_vPermanentObstacles.clear();
+    if (!m_vPermanentObstacles.empty())
+    {
+        m_vPermanentObstacles.clear();
+        m_ullObstacleRevision.fetch_add(1, std::memory_order_release);
+    }
     // Unlock mutex.
     lkObstaclesLock.unlock();
 

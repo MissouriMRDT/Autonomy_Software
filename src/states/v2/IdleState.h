@@ -41,6 +41,7 @@ namespace statemachine::v2
             ISafetyService& m_rSafety;
             ILightingAndTelemetryService& m_rLighting;
             bool m_bEnteredViaAbort;
+            bool m_bHasHoldPose = false;
             geoops::RoverPose m_stHoldPose;
     };
 }    // namespace statemachine::v2

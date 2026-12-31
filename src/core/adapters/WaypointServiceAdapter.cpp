@@ -7,6 +7,11 @@
 
 #include "WaypointServiceAdapter.h"
 
+/// \cond
+#include <cmath>
+
+/// \endcond
+
 namespace statemachine::v2
 {
     WaypointServiceAdapter::WaypointServiceAdapter(WaypointHandler& rWaypointHandler) : m_rHandler(rWaypointHandler) {}
@@ -36,8 +41,8 @@ namespace statemachine::v2
         if (m_rHandler.GetWaypointCount() > 0)
         {
             (void) m_rHandler.PopNextWaypoint();
+            ClearLegObstacles();
         }
-        ClearLegObstacles();
     }
 
     void WaypointServiceAdapter::ClearWaypoints()
@@ -65,7 +70,7 @@ namespace statemachine::v2
     uint64_t WaypointServiceAdapter::GetObstacleRevision() const
     {
         std::lock_guard<std::mutex> lkGuard(m_muLegObstacles);
-        return m_ullObstacleRev;
+        return m_rHandler.GetObstacleRevision() + m_ullObstacleRev;
     }
 
     std::vector<geoops::Waypoint> WaypointServiceAdapter::GetObstacles() const
@@ -78,7 +83,26 @@ namespace statemachine::v2
 
     void WaypointServiceAdapter::AddObstacle(const geoops::Waypoint& stObstacle)
     {
+        const geoops::GPSCoordinate stCoord = stObstacle.GetGPSCoordinate();
+        if (!std::isfinite(stCoord.dLatitude) || !std::isfinite(stCoord.dLongitude) || !std::isfinite(stObstacle.dRadius) || stObstacle.dRadius < 0.0)
+        {
+            return;
+        }
+        constexpr double DEDUP_DIST_M = 0.25;
         std::lock_guard<std::mutex> lkGuard(m_muLegObstacles);
+        for (auto& stExisting : m_vLegObstacles)
+        {
+            const double dDistM = geoops::CalculateGeoMeasurement(stExisting.GetGPSCoordinate(), stCoord).dDistanceMeters;
+            if (dDistM <= DEDUP_DIST_M)
+            {
+                if (stObstacle.dRadius > stExisting.dRadius)
+                {
+                    stExisting.dRadius = stObstacle.dRadius;
+                    ++m_ullObstacleRev;
+                }
+                return;
+            }
+        }
         m_vLegObstacles.push_back(stObstacle);
         ++m_ullObstacleRev;
     }

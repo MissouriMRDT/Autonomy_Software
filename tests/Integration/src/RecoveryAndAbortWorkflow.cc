@@ -176,12 +176,15 @@ TEST_F(RecoveryAndAbortWorkflowTest, AstronautMidWinchAbortSafeStowsAndGatesResu
     stH.Tick();
     EXPECT_EQ(stH.Engine().GetCurrentState(), States::eIdle);
     EXPECT_TRUE(stH.Engine().IsPendingResume());
+    EXPECT_TRUE(stH.stDrive.IsAbortLatched());
 
     // Once stowed, engine auto-resumes into eAstronautAssistance (rolled back to Sub_AligningPick).
     stH.stAutohead.bStowed = true;
     stH.Tick();
     EXPECT_EQ(stH.Engine().GetCurrentState(), States::eAstronautAssistance);
     EXPECT_FALSE(stH.Engine().IsPendingResume());
+    EXPECT_FALSE(stH.stDrive.IsAbortLatched());
+    EXPECT_EQ(stH.stLighting.unLastSubState, static_cast<uint8_t>(AstronautSubState::Sub_AligningPick));
 }
 
 TEST_F(RecoveryAndAbortWorkflowTest, RestartClearsStackAndMacroReplanFailureEmitsPlanFailed)
@@ -212,4 +215,34 @@ TEST_F(RecoveryAndAbortWorkflowTest, RestartClearsStackAndMacroReplanFailureEmit
     stH.stPathExecutor.stNextStep.bReplanFailed = true;
     stH.Tick();
     EXPECT_EQ(stH.Engine().GetLegRetryContext().nNonLosRetries, 1);
+}
+
+TEST_F(RecoveryAndAbortWorkflowTest, BlindReverseTiltLatchesAbortAndQueuedAbortBlocksInject)
+{
+    WorkflowHarness stH(true);
+    stH.stWaypoints.qWaypoints.emplace_back(geoops::GPSCoordinate(37.9510, -91.7710), geoops::WaypointType::eNavigationWaypoint, 2.0, 0);
+    stH.SetPose(37.9500, -91.7700, 0.0);
+
+    stH.Engine().EnqueueExternalEvent(Event::eStart);
+    stH.Tick();
+    ASSERT_EQ(stH.Engine().GetCurrentState(), States::eNavigating);
+
+    // Enter blind eReversing via cliff trigger.
+    stH.stSafety.bCliffReverse = true;
+    stH.Tick();
+    ASSERT_EQ(stH.Engine().GetCurrentState(), States::eReversing);
+    stH.stSafety.bCliffReverse = false;
+
+    // Tilt exceeded during blind reverse must latch HandleAbort() (unwind eReversing, keep eNavigating paused).
+    stH.stSafety.bTiltExceeded = true;
+    stH.Tick();
+    EXPECT_EQ(stH.Engine().GetCurrentState(), States::eIdle);
+    EXPECT_TRUE(stH.stDrive.IsAbortLatched());
+    EXPECT_EQ(stH.Engine().GetStackDepth(), 1u);
+
+    // Queued eAbort must block InjectState() from bypassing the abort latch.
+    stH.Engine().EnqueueExternalEvent(Event::eAbort);
+    EXPECT_FALSE(stH.Engine().InjectState(States::eNavigating));
+    EXPECT_EQ(stH.Engine().GetCurrentState(), States::eIdle);
+    EXPECT_TRUE(stH.stDrive.IsAbortLatched());
 }

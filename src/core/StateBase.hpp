@@ -31,7 +31,7 @@ namespace statemachine::v2
         NUM_STATES
     };
 
-    // Keep wire enum values locked to external/rovecomm/src/RoveComm/RoveCommManifest.h:381-393.
+    // Keep wire enum values locked to external/rovecomm/src/RoveComm/RoveCommManifest.h:752-764.
     static_assert(static_cast<int>(States::eIdle) == static_cast<int>(manifest::Autonomy::AUTONOMYSTATE::IDLE));
     static_assert(static_cast<int>(States::eNavigating) == static_cast<int>(manifest::Autonomy::AUTONOMYSTATE::NAVIGATING));
     static_assert(static_cast<int>(States::eApproachingMarker) == static_cast<int>(manifest::Autonomy::AUTONOMYSTATE::APPROACHINGMARKER));
@@ -121,6 +121,7 @@ namespace statemachine::v2
             virtual void Run()                        = 0;
             virtual States TriggerEvent(Event eEvent) = 0;
 
+            // Applies to eStuck/eReverse/eTiltLimitExceeded; eAbort is never vetoed.
             virtual bool CanSuspendForFault(Event eFault) const
             {
                 (void) eFault;

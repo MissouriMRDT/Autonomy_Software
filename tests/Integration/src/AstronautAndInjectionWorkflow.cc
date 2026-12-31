@@ -59,6 +59,11 @@ TEST_F(AstronautAndInjectionWorkflowTest, FullAstronautMissionFollowStayFetchCom
     stH.stPerception.stDownwardPick.dOffsetYMm = 0.0;
     stH.stComms.qCommands.push_back(static_cast<uint8_t>(AstronautCommand::CMD_FETCH));
     ASSERT_TRUE(stH.RunUntil([&]() { return stH.stLighting.unLastSubState == static_cast<uint8_t>(AstronautSubState::Sub_DeployingWinch); }, 15, 0.1));
+    EXPECT_TRUE(stH.stAutohead.bUnderLightEnabled);
+
+    stH.Tick(0.1);
+    EXPECT_FLOAT_EQ(stH.stAutohead.fWinchEffort, constants::WINCH_LOWER_EFFORT);
+    EXPECT_FALSE(stH.stAutohead.bGripperClosed);
 
     stH.stAutohead.stTelemetry.bContactDetected = true;
     stH.Tick(0.1);
@@ -68,17 +73,23 @@ TEST_F(AstronautAndInjectionWorkflowTest, FullAstronautMissionFollowStayFetchCom
     stH.stPerception.stDownwardPick.bDetected = false;
     stH.Tick(constants::DROP_SETTLE_TIME_S + 0.1);
     ASSERT_EQ(stH.stLighting.unLastSubState, static_cast<uint8_t>(AstronautSubState::Sub_AwaitingCome));
+    EXPECT_TRUE(stH.stAutohead.bGripperClosed);
+    EXPECT_FALSE(stH.stAutohead.bUnderLightEnabled);
+    EXPECT_EQ(stH.stLighting.eLastLighting, MultimediaBoard::MultimediaBoardLightingState::eReachedGoal);
 
     // 4. Come: CMD_COME -> visual lock at target standoff -> Sub_AwaitingGive.
     stH.stComms.qCommands.push_back(static_cast<uint8_t>(AstronautCommand::CMD_COME));
     stH.stPerception.stPerson.bDetected  = true;
     stH.stPerception.stPerson.dDistanceM = 2.4;
     ASSERT_TRUE(stH.RunUntil([&]() { return stH.stLighting.unLastSubState == static_cast<uint8_t>(AstronautSubState::Sub_AwaitingGive); }, 10, 0.1));
+    EXPECT_EQ(stH.stLighting.eLastLighting, MultimediaBoard::MultimediaBoardLightingState::eReachedGoal);
 
     // 5. Give: CMD_GIVE -> drop settle + clear confirm -> 3.0 s green flash -> eAstronautMissionComplete -> pops & enters eNavigating.
     stH.stComms.qCommands.push_back(static_cast<uint8_t>(AstronautCommand::CMD_GIVE));
     ASSERT_TRUE(stH.RunUntil([&]() { return stH.Engine().GetCurrentState() == States::eNavigating; }, 100, 0.1));
     EXPECT_EQ(stH.stWaypoints.GetWaypointCount(), 1u);
+    EXPECT_FALSE(stH.stAutohead.bGripperClosed);
+    EXPECT_FALSE(stH.stAutohead.bUnderLightEnabled);
 }
 
 TEST_F(AstronautAndInjectionWorkflowTest, AstronautDroppedPickDuringComeRecoversAutonomously)

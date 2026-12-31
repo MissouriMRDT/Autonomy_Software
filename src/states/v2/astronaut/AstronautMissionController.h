@@ -85,6 +85,7 @@ namespace statemachine::v2
             void Tick();
             void OnPause();
             void OnResume();
+            void RefreshOnStowWait();
             bool CanSuspendForFault(Event eFault) const;
             bool JumpToSubState(uint8_t unSubState);
 
@@ -105,7 +106,7 @@ namespace statemachine::v2
             void UpdateTelemetryHeartbeat(double dDtS);
             void ApplySubStateProfile();
             void ResetAlignState();
-            void PrepareForPickRetry(bool bExhausted);
+            void PrepareForPickRetry(bool bExhausted, bool bStowActive = false);
             void EnterHoldingStay();
             bool CheckGestureDebounce(const IPerceptionService::PersonDetection& stDet, AstronautPoseGesture eTarget);
             void HandleSkip();
@@ -158,11 +159,13 @@ namespace statemachine::v2
             double m_dAstronautTotalMovedM = 0.0;
             double m_dStationaryElapsedS   = 0.0;
             double m_dLastPersonDistM      = 0.0;
+            double m_dStationaryRefDistM   = 0.0;
             bool m_bHasLastPersonDist      = false;
             bool m_bFollowGpsWaitActive    = false;
             bool m_bFollowGpsFaultSent     = false;
             double m_dFollowGpsWaitStartS  = 0.0;
             geoops::RoverPose m_stStayAnchorPose;
+            bool m_bHasStayAnchor     = false;
             double m_dStayStationaryS = 0.0;
 
             // Fetch / Winch / Drop tracking.
@@ -173,6 +176,7 @@ namespace statemachine::v2
             double m_dCreepElapsedS      = 0.0;
             double m_dBackupElapsedS     = 0.0;
             double m_dWinchElapsedS      = 0.0;
+            double m_dWinchStaleS        = 0.0;
             double m_dWinchNoProgressS   = 0.0;
             float m_fLastWinchPosM       = 0.0f;
             bool m_bHasWinchPos          = false;

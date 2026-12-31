@@ -110,3 +110,36 @@ TEST_F(StaySubStateTest, FetchPreemptionOnlyAtTwentyMetersAndTPoseEntersStay)
     stCtrl.Tick();
     EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_AligningPick);
 }
+
+TEST_F(StaySubStateTest, UnhealthyGpsOnEnterDoesNotFakeTwentyMeterSeparation)
+{
+    FakeDriveService stDrive;
+    FakePoseService stPose;
+    FakePerceptionService stPerception;
+    FakeSafetyService stSafety;
+    FakeAutoheadService stAutohead;
+    FakeAstronautCommsService stComms;
+    FakeLightingService stLighting;
+    FakePathExecutor stExec;
+    FakeClock stClock;
+    FakeEventDispatcher stDispatch;
+
+    stPose.stSnapshot.bGpsHealthy = false;
+    AstronautMissionController stCtrl(stDrive, stPose, stPerception, stSafety, stAutohead, stComms, stLighting, stExec, stClock, stDispatch);
+    stCtrl.Reset();
+    ASSERT_TRUE(stCtrl.JumpToSubState(static_cast<uint8_t>(AstronautSubState::Sub_HoldingStay)));
+
+    // GPS recovers right next to the astronaut -> lazy anchor seed prevents fake (0,0) separation.
+    const geoops::GPSCoordinate stHere(37.9500, -91.7700);
+    stPose.stSnapshot.bGpsHealthy = true;
+    stPose.stSnapshot.stPose      = geoops::RoverPose(stHere, 0.0);
+    stComms.optAstronautGps       = stHere;
+    stClock.Advance(2.0);
+    stCtrl.Tick();
+    EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_HoldingStay);
+
+    // Fetch preemption strictly requires > 20.0 m.
+    stComms.qCommands.push_back(static_cast<uint8_t>(AstronautCommand::CMD_FETCH));
+    stCtrl.Tick();
+    EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_HoldingStay);
+}

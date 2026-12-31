@@ -127,3 +127,33 @@ TEST_F(AutoheadDriverTest, LiveSupervisorThreadTimesOutAndIgnoresWinchWriteWhile
     EXPECT_FALSE(stDriver.IsStowInProgress());
     EXPECT_TRUE(stDriver.HasStowFault());
 }
+
+TEST_F(AutoheadDriverTest, HomeSwitchClearsLatchedFaultAndRejectsNonFiniteDepthOrFutureTime)
+{
+    FakeClock stClock;
+    AutoheadDriver stDriver(stClock, nullptr, false);
+
+    // Timeout fault latches m_bStowFault even when hardware fault code is 0.
+    stDriver.OnHomeSwitchSample(false);
+    stDriver.StartSafeStow();
+    stClock.Advance(constants::WINCH_STALL_TIMEOUT_S + 0.1);
+    stDriver.SuperviseStowStep();
+    ASSERT_TRUE(stDriver.HasStowFault());
+
+    // Reaching home while not actively stowing clears the latched stow fault.
+    stDriver.OnHomeSwitchSample(true);
+    EXPECT_FALSE(stDriver.HasStowFault());
+    EXPECT_TRUE(stDriver.IsStowed());
+
+    // Non-finite winch position must be ignored rather than overwriting or refreshing telemetry.
+    stDriver.OnWinchPositionSample(0.42f);
+    stDriver.OnWinchPositionSample(std::numeric_limits<float>::quiet_NaN());
+    EXPECT_FLOAT_EQ(stDriver.GetAutoheadTelemetry().fWinchPositionM, 0.42f);
+
+    // Clock moving behind sample timestamp (future sample / negative age) must not read as fresh/stowed.
+    stDriver.OnContactSample(true);
+    ASSERT_TRUE(stDriver.GetAutoheadTelemetry().bFresh);
+    stClock.Advance(-2.0);
+    EXPECT_FALSE(stDriver.GetAutoheadTelemetry().bFresh);
+    EXPECT_FALSE(stDriver.IsStowed());
+}

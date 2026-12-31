@@ -52,7 +52,6 @@ namespace statemachine::v2
             double m_dLastHeadingDeg  = 0.0;
             bool m_bHasSeenTarget     = false;
             bool m_bHasLastGeolocated = false;
-            bool m_bDriveBackwards    = false;
             geoops::GPSCoordinate m_stLastGeolocatedPose{};
             bool m_bGpsWaitActive     = false;
             double m_dGpsWaitStartSec = 0.0;

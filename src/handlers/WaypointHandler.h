@@ -16,6 +16,8 @@
 /// \cond
 #include <RoveComm/RoveComm.h>
 #include <RoveComm/RoveCommManifest.h>
+#include <atomic>
+#include <cstdint>
 #include <shared_mutex>
 
 /// \endcond
@@ -82,6 +84,8 @@ class WaypointHandler
         int GetPathsCount();
         int GetObstaclesCount();
 
+        uint64_t GetObstacleRevision() const { return m_ullObstacleRevision.load(std::memory_order_acquire); }
+
     private:
         /////////////////////////////////////////
         // Declare private member variables.
@@ -94,6 +98,7 @@ class WaypointHandler
         std::shared_mutex m_muPathMutex;
         std::vector<geoops::Waypoint> m_vPermanentObstacles;
         std::shared_mutex m_muObstaclesMutex;
+        std::atomic<uint64_t> m_ullObstacleRevision{0};
 
         /////////////////////////////////////////
         // Declare private methods.

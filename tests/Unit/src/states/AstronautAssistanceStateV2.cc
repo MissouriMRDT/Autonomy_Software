@@ -109,11 +109,13 @@ TEST_F(AstronautAssistanceStateV2Test, PauseRollbackForWinchAndGraspAndResumeSto
     EXPECT_TRUE(stState.GetController().IsPickSecured());
     EXPECT_EQ(stState.GetController().GetSubState(), AstronautSubState::Sub_AwaitingCome);
 
-    // Resume is gated while autohead is not stowed.
+    // Resume is gated while autohead is not stowed (CB-7: requests safe stow without flipping lighting).
+    const int nStowsBefore   = stAutohead.nStartSafeStowCount;
     stAutohead.bStowed       = false;
     stLighting.eLastLighting = MultimediaBoard::MultimediaBoardLightingState::eOff;
     stState.Resume();
     EXPECT_EQ(stLighting.eLastLighting, MultimediaBoard::MultimediaBoardLightingState::eOff);
+    EXPECT_GT(stAutohead.nStartSafeStowCount, nStowsBefore);
 
     stAutohead.bStowed = true;
     stState.Resume();
@@ -210,4 +212,46 @@ TEST_F(AstronautAssistanceStateV2Test, JumpToSubStatePreconditionsAndMissionComp
     EXPECT_EQ(stWaypoints.GetWaypointCount(), 1u);
     EXPECT_EQ(stState.TriggerEvent(Event::eAstronautMissionComplete), States::eIdle);
     EXPECT_EQ(stWaypoints.GetWaypointCount(), 0u);
+}
+
+TEST_F(AstronautAssistanceStateV2Test, PauseGraspWithPickOnGroundRollsBackAndJumpClearsFlash)
+{
+    FakeWaypointService stWaypoints;
+    FakeDriveService stDrive;
+    FakePoseService stPose;
+    FakePerceptionService stPerception;
+    FakeSafetyService stSafety;
+    FakeAutoheadService stAutohead;
+    FakeAstronautCommsService stComms;
+    FakeLightingService stLighting;
+    FakePathExecutor stExec;
+    FakeClock stClock;
+    FakeEventDispatcher stDispatch;
+
+    stPose.stSnapshot.stPose      = geoops::RoverPose(geoops::GPSCoordinate(37.9500, -91.7700), 0.0);
+    stPose.stSnapshot.bGpsHealthy = true;
+
+    AstronautAssistanceState stState(stWaypoints, stDrive, stPose, stPerception, stSafety, stAutohead, stComms, stLighting, stExec, stClock, stDispatch);
+    stState.Enter();
+
+    // Pause in Sub_GraspingPick with home+fresh+dwell BUT pick still visible on downward camera must roll back.
+    ASSERT_TRUE(stState.JumpToSubState(static_cast<uint8_t>(AstronautSubState::Sub_GraspingPick)));
+    stAutohead.stTelemetry.bFresh         = true;
+    stAutohead.stTelemetry.bHomeSwitch    = false;
+    stPerception.stDownwardPick.bDetected = true;
+    stClock.Advance(constants::DROP_SETTLE_TIME_S + 0.1);
+    stState.Run();
+    stAutohead.stTelemetry.bHomeSwitch = true;
+    stState.Pause();
+    EXPECT_FALSE(stState.GetController().IsPickSecured());
+    EXPECT_EQ(stState.GetController().GetSubState(), AstronautSubState::Sub_AwaitingFetch);
+
+    // JumpToSubState clears active green flash timer and resets LED to eAutonomy.
+    stComms.qCommands.push_back(static_cast<uint8_t>(AstronautCommand::CMD_STAY));
+    stState.JumpToSubState(static_cast<uint8_t>(AstronautSubState::Sub_AwaitingStay));
+    stState.Run();
+    ASSERT_GT(stState.GetController().GetFlashRemainingS(), 0.0);
+    ASSERT_TRUE(stState.JumpToSubState(static_cast<uint8_t>(AstronautSubState::Sub_AwaitingFollow)));
+    EXPECT_DOUBLE_EQ(stState.GetController().GetFlashRemainingS(), 0.0);
+    EXPECT_EQ(stLighting.eLastLighting, MultimediaBoard::MultimediaBoardLightingState::eAutonomy);
 }

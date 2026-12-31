@@ -432,6 +432,8 @@ TEST_F(StateMachineEngineTest, NestedRecoveryAbortExitsAllRecoveryStates)
 
 TEST_F(StateMachineEngineTest, PerLocationStuckCounterEscalates012AndExhaustsAt3)
 {
+    m_Pose.stSnapshot.bGpsHealthy = true;
+    m_Pose.stSnapshot.stPose      = geoops::RoverPose(geoops::GPSCoordinate(37.9500, -91.7700), 0.0);
     m_pEngine->EnqueueExternalEvent(Event::eStart);
     m_pEngine->Step();
 
@@ -616,4 +618,28 @@ TEST_F(StateMachineEngineTest, GoalChangeResumePreservesStackWhenAbortQueued)
     EXPECT_EQ(m_pEngine->GetCurrentState(), States::eIdle);
     EXPECT_EQ(m_pEngine->GetStackDepth(), 1u);
     EXPECT_TRUE(m_Drive.IsAbortLatched());
+}
+
+TEST_F(StateMachineEngineTest, ResumeFailedReplanCallsResumeAndRoutesToNonLosBackoff)
+{
+    m_pEngine->EnqueueExternalEvent(Event::eStart);
+    m_pEngine->Step();
+    ASSERT_EQ(m_pEngine->GetCurrentState(), States::eNavigating);
+    auto pNav = m_Factory.vCreated.back();
+
+    m_pEngine->TriggerAbortImmediate();
+    m_pEngine->Step();
+    ASSERT_EQ(m_pEngine->GetCurrentState(), States::eIdle);
+    ASSERT_EQ(m_pEngine->GetStackDepth(), 1u);
+
+    m_Waypoints.AddObstacle(geoops::Waypoint(geoops::GPSCoordinate(37.951, -91.771), geoops::WaypointType::eObstacleWaypoint, 2.0));
+    m_PathExecutor.bPlanResult = false;
+    m_pEngine->EnqueueExternalEvent(Event::eStart);
+    m_pEngine->Step();
+
+    EXPECT_EQ(m_PathExecutor.nReplanCount, 1);
+    EXPECT_EQ(pNav->nResumeCount, 1);
+    EXPECT_EQ(m_pEngine->GetCurrentState(), States::eNavigating);
+    EXPECT_EQ(m_pEngine->GetStackDepth(), 0u);
+    EXPECT_EQ(m_pEngine->GetLegRetryContext().nNonLosRetries, 1);
 }

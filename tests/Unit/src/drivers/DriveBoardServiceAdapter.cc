@@ -89,4 +89,18 @@ TEST_F(DriveBoardServiceAdapterTest, EnforcesSingleImuOutageSpeedCapWithoutDoubl
     const auto stNanStop = stBoard.GetDrivePowers();
     EXPECT_DOUBLE_EQ(stNanStop.dLeftDrivePower, 0.0);
     EXPECT_DOUBLE_EQ(stNanStop.dRightDrivePower, 0.0);
+
+    // Non-finite lateral velocity and overflowing twist also force Stop().
+    stAdapter.DriveTwist({0.5, std::numeric_limits<double>::quiet_NaN(), 0.0}, 1.0);
+    EXPECT_DOUBLE_EQ(stBoard.GetDrivePowers().dLeftDrivePower, 0.0);
+    stAdapter.DriveTwist({1e308, 0.0, -1e308}, 1.0);
+    EXPECT_DOUBLE_EQ(stBoard.GetDrivePowers().dLeftDrivePower, 0.0);
+    EXPECT_DOUBLE_EQ(stBoard.GetDrivePowers().dRightDrivePower, 0.0);
+
+    // Healthy IMU with dMaxEffort > 1.0 clamps proportionally to 1.0 instead of clipping wheels independently.
+    stPose.stSnapshot.bImuHealthy = true;
+    stAdapter.DriveTwist({constants::DIFF_DRIVE_MAX_SPEED_MPS * 2.0, 0.0, 1.0}, 5.0);
+    const auto stClamped = stBoard.GetDrivePowers();
+    EXPECT_LE(std::max(std::abs(stClamped.dLeftDrivePower), std::abs(stClamped.dRightDrivePower)), 1.0 + 1e-6);
+    EXPECT_GT(stClamped.dRightDrivePower, stClamped.dLeftDrivePower);
 }

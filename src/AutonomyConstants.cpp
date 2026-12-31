@@ -420,7 +420,6 @@ namespace constants
     const bool ENABLE_STATE_INJECTION = false;
 #endif
     const double CAMERA_TO_FRONT_BUMPER_OFFSET_M            = 0.80;    // Measure against final rover CAD before merge.
-    const double CAMERA_TO_REAR_BUMPER_OFFSET_M             = 0.30;    // Measure against final rover CAD before merge.
     const double NAVIGATING_REACHED_GOAL_RADIUS_NAV_M       = 2.0;
     const double NAVIGATING_REACHED_GOAL_RADIUS_MARKER_M    = 1.5;
     const double NAVIGATING_REACHED_GOAL_RADIUS_ASTRONAUT_M = 2.8;    // Inside URC <= 3.0 m rendezvous rule.

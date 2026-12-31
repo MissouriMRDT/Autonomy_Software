@@ -11,6 +11,7 @@
 
 /// \cond
 #include <gtest/gtest.h>
+#include <limits>
 
 /// \endcond
 
@@ -51,7 +52,8 @@ TEST_F(IdleStateV2Test, DriftOverPointOneFiveMetersStopsDriveAndStartChecksQueue
     FakeWaypointService stWaypoints;
     FakeSafetyService stSafety;
     FakeLightingService stLighting;
-    stPose.stSnapshot.stPose = geoops::RoverPose(geoops::GPSCoordinate(37.950000, -91.770000), 0.0);
+    stPose.stSnapshot.bGpsHealthy = true;
+    stPose.stSnapshot.stPose      = geoops::RoverPose(geoops::GPSCoordinate(37.950000, -91.770000), 0.0);
 
     IdleState stIdle(stDrive, stPose, stWaypoints, stSafety, stLighting, false);
     stIdle.Enter();
@@ -63,5 +65,60 @@ TEST_F(IdleStateV2Test, DriftOverPointOneFiveMetersStopsDriveAndStartChecksQueue
 
     stWaypoints.qWaypoints.emplace_back(geoops::GPSCoordinate(37.951, -91.771), geoops::WaypointType::eNavigationWaypoint, 2.0);
     EXPECT_EQ(stIdle.TriggerEvent(Event::eStart), States::eNavigating);
-    EXPECT_EQ(stLighting.eLastLighting, MultimediaBoard::MultimediaBoardLightingState::eAutonomy);
+    // NavigatingState::Enter() sets eAutonomy after checking queued eAbort.
+    EXPECT_EQ(stLighting.eLastLighting, MultimediaBoard::MultimediaBoardLightingState::eOff);
+}
+
+TEST_F(IdleStateV2Test, ResetsSafetyProfileChecksDriftBoundaryAndIgnoresBadGps)
+{
+    FakeDriveService stDrive;
+    FakePoseService stPose;
+    FakeWaypointService stWaypoints;
+    FakeSafetyService stSafety;
+    FakeLightingService stLighting;
+
+    stSafety.stLastProfile.bEnableStereoObstacles = true;
+    stSafety.stLastProfile.bEnableCliffDetection  = true;
+    stSafety.stLastProfile.dHumanStandoffBrakeM   = 1.8;
+    stSafety.stLastProfile.bHasMaskedTarget       = true;
+    stPose.stSnapshot.bGpsHealthy                 = false;
+
+    IdleState stIdle(stDrive, stPose, stWaypoints, stSafety, stLighting, false);
+    EXPECT_FALSE(stIdle.CanSuspendForFault(Event::eStuck));
+    EXPECT_FALSE(stIdle.CanSuspendForFault(Event::eReverse));
+    EXPECT_FALSE(stIdle.CanSuspendForFault(Event::eTiltLimitExceeded));
+
+    stIdle.Enter();
+    EXPECT_FALSE(stSafety.stLastProfile.bEnableGlobalCostmap);
+    EXPECT_FALSE(stSafety.stLastProfile.bEnableStereoObstacles);
+    EXPECT_FALSE(stSafety.stLastProfile.bEnableCliffDetection);
+    EXPECT_FALSE(stSafety.stLastProfile.bEnableStuckDetection);
+    EXPECT_DOUBLE_EQ(stSafety.stLastProfile.dHumanStandoffBrakeM, 0.0);
+    EXPECT_FALSE(stSafety.stLastProfile.bHasMaskedTarget);
+
+    // Unhealthy GPS and NaN coordinates must not trigger spurious Stop().
+    stPose.stSnapshot.stPose = geoops::RoverPose(geoops::GPSCoordinate(37.950000, -91.770000), 0.0);
+    stIdle.Run();
+    EXPECT_EQ(stDrive.nStopCount, 1);
+
+    // First healthy GPS fix seeds hold pose without stopping.
+    stPose.stSnapshot.bGpsHealthy = true;
+    stIdle.Run();
+    EXPECT_EQ(stDrive.nStopCount, 1);
+
+    // NaN coordinate ignored.
+    stPose.stSnapshot.stPose = geoops::RoverPose(geoops::GPSCoordinate(std::numeric_limits<double>::quiet_NaN(), -91.770000), 0.0);
+    stIdle.Run();
+    EXPECT_EQ(stDrive.nStopCount, 1);
+
+    // Drift <= 0.15 m (~0.11 m) does not stop; drift > 0.15 m (~0.55 m) stops once and refreshes hold pose.
+    stPose.stSnapshot.stPose = geoops::RoverPose(geoops::GPSCoordinate(37.950001, -91.770000), 0.0);
+    stIdle.Run();
+    EXPECT_EQ(stDrive.nStopCount, 1);
+
+    stPose.stSnapshot.stPose = geoops::RoverPose(geoops::GPSCoordinate(37.950005, -91.770000), 0.0);
+    stIdle.Run();
+    EXPECT_EQ(stDrive.nStopCount, 2);
+    stIdle.Run();
+    EXPECT_EQ(stDrive.nStopCount, 2);
 }

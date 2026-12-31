@@ -8,6 +8,11 @@
 #include "IdleState.h"
 #include "../../AutonomyLogging.h"
 
+/// \cond
+#include <cmath>
+
+/// \endcond
+
 namespace statemachine::v2
 {
     IdleState::IdleState(IDriveService& rDrive,
@@ -30,7 +35,12 @@ namespace statemachine::v2
         stProfile.bEnableStuckDetection  = false;
         m_rSafety.ApplySafetyProfile(stProfile);
         m_rPose.SetStationaryHint(true);
-        m_stHoldPose = m_rPose.GetPose().stPose;
+        const auto stPose = m_rPose.GetPose();
+        m_bHasHoldPose    = stPose.bGpsHealthy;
+        if (m_bHasHoldPose)
+        {
+            m_stHoldPose = stPose.stPose;
+        }
         (void) m_bEnteredViaAbort;
         m_rLighting.SetLighting(MultimediaBoard::MultimediaBoardLightingState::eOff);
     }
@@ -42,9 +52,20 @@ namespace statemachine::v2
 
     void IdleState::Run()
     {
-        const auto stCurPose = m_rPose.GetPose().stPose;
+        const auto stSnap = m_rPose.GetPose();
+        if (!stSnap.bGpsHealthy)
+        {
+            return;
+        }
+        const auto stCurPose = stSnap.stPose;
+        if (!m_bHasHoldPose)
+        {
+            m_stHoldPose   = stCurPose;
+            m_bHasHoldPose = true;
+            return;
+        }
         const double dDriftM = geoops::CalculateGeoMeasurement(m_stHoldPose.GetGPSCoordinate(), stCurPose.GetGPSCoordinate()).dDistanceMeters;
-        if (dDriftM > constants::IDLE_DRIFT_STOP_M)
+        if (std::isfinite(dDriftM) && dDriftM > constants::IDLE_DRIFT_STOP_M)
         {
             m_rDrive.Stop();
             m_stHoldPose = stCurPose;
@@ -58,7 +79,7 @@ namespace statemachine::v2
             case Event::eStart:
                 if (m_rWaypoints.GetWaypointCount() > 0)
                 {
-                    m_rLighting.SetLighting(MultimediaBoard::MultimediaBoardLightingState::eAutonomy);
+                    // NavigatingState::Enter() sets eAutonomy after StateMachineEngine verifies no queued eAbort.
                     return States::eNavigating;
                 }
                 LOG_NOTICE(logging::g_qSharedLogger, "IdleState: No waypoints queued.");

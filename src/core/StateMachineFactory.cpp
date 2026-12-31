@@ -54,6 +54,14 @@ namespace statemachine::v2
 
     std::shared_ptr<StateBase> StateMachineFactory::Create(States eState)
     {
+        // Consume one-shot recovery context on every Create() call so it never leaks across non-recovery states.
+        const States eParent    = m_eParentState;
+        const bool bOwned       = m_bOwnedByStuck;
+        const int nEpisodes     = m_nLocationEpisodeCount;
+        m_eParentState          = States::eNavigating;
+        m_bOwnedByStuck         = false;
+        m_nLocationEpisodeCount = 0;
+
         switch (eState)
         {
             case States::eIdle: return std::make_shared<IdleState>(m_rDrive, m_rPose, m_rWaypoints, m_rSafety, m_rLighting);
@@ -70,21 +78,11 @@ namespace statemachine::v2
                 return std::make_shared<VerifyingPositionState>(m_rWaypoints, m_rPose, m_rDrive, m_rSafety, m_rLighting, m_rClock, m_rDispatcher, *m_pLegRetries);
             case States::eReversing:
             {
-                const States eParent    = m_eParentState;
-                const bool bOwned       = m_bOwnedByStuck;
-                m_eParentState          = States::eNavigating;
-                m_bOwnedByStuck         = false;
-                m_nLocationEpisodeCount = 0;
-                const double dDistM     = (eParent == States::eAstronautAssistance) ? constants::REVERSE_DISTANCE_ASTRONAUT_M : constants::REVERSE_DISTANCE_ROUTE_M;
-                return std::make_shared<ReversingState>(m_rPose, m_rDrive, m_rWaypoints, m_rPathExecutor, m_rClock, m_rDispatcher, dDistM, bOwned, eParent);
+                const double dDistM = (eParent == States::eAstronautAssistance) ? constants::REVERSE_DISTANCE_ASTRONAUT_M : constants::REVERSE_DISTANCE_ROUTE_M;
+                return std::make_shared<ReversingState>(m_rPose, m_rDrive, m_rWaypoints, m_rPathExecutor, m_rClock, m_rDispatcher, dDistM, bOwned, eParent, &m_rSafety);
             }
             case States::eStuck:
             {
-                const States eParent    = m_eParentState;
-                const int nEpisodes     = m_nLocationEpisodeCount;
-                m_eParentState          = States::eNavigating;
-                m_bOwnedByStuck         = false;
-                m_nLocationEpisodeCount = 0;
                 return std::make_shared<StuckState>(m_rPose,
                                                     m_rDrive,
                                                     m_rWaypoints,
@@ -93,7 +91,8 @@ namespace statemachine::v2
                                                     m_rDispatcher,
                                                     eParent == States::eAstronautAssistance,
                                                     nEpisodes,
-                                                    eParent);
+                                                    eParent,
+                                                    &m_rSafety);
             }
             case States::eAstronautAssistance:
                 return std::make_shared<AstronautAssistanceState>(m_rWaypoints,

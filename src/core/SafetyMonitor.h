@@ -50,6 +50,7 @@ namespace statemachine::v2
 
         private:
             bool IsObstacleMasked(const geoops::Waypoint& stObstacle, const SafetyProfile& stProfile) const;
+            std::vector<geoops::Waypoint> GetLocalObstaclesWithProfile(const SafetyProfile& stProfile) const;
 
             Providers m_stProviders;
             mutable std::mutex m_muProfile;

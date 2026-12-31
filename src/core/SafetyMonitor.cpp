@@ -53,6 +53,10 @@ namespace statemachine::v2
             std::lock_guard<std::mutex> lkProfile(m_muProfile);
             stProfile = m_stProfile;
         }
+        if (!std::isfinite(stProfile.dMaxTiltStopDeg))
+        {
+            return true;
+        }
         return std::max(std::abs(stPose.dRollDeg), std::abs(stPose.dPitchDeg)) >= stProfile.dMaxTiltStopDeg;
     }
 
@@ -66,13 +70,8 @@ namespace statemachine::v2
         return dDistM <= stProfile.dTargetMaskRadiusM;
     }
 
-    std::vector<geoops::Waypoint> SafetyMonitor::GetLocalObstacles() const
+    std::vector<geoops::Waypoint> SafetyMonitor::GetLocalObstaclesWithProfile(const SafetyProfile& stProfile) const
     {
-        SafetyProfile stProfile;
-        {
-            std::lock_guard<std::mutex> lkProfile(m_muProfile);
-            stProfile = m_stProfile;
-        }
         if (!stProfile.bEnableStereoObstacles || !m_stProviders.fnGetRawObstacles)
         {
             return {};
@@ -90,6 +89,16 @@ namespace statemachine::v2
         return vFiltered;
     }
 
+    std::vector<geoops::Waypoint> SafetyMonitor::GetLocalObstacles() const
+    {
+        SafetyProfile stProfile;
+        {
+            std::lock_guard<std::mutex> lkProfile(m_muProfile);
+            stProfile = m_stProfile;
+        }
+        return GetLocalObstaclesWithProfile(stProfile);
+    }
+
     bool SafetyMonitor::IsObstacleBlocked() const
     {
         SafetyProfile stProfile;
@@ -98,19 +107,15 @@ namespace statemachine::v2
             stProfile = m_stProfile;
         }
         // Human standoff hard brake remains active independently of bEnableStereoObstacles.
-        if (stProfile.dHumanStandoffBrakeM > 0.0 && m_stProviders.fnGetMinFrontObstacleM)
+        if (m_stProviders.fnGetMinFrontObstacleM && (std::isnan(stProfile.dHumanStandoffBrakeM) || stProfile.dHumanStandoffBrakeM > 0.0))
         {
             const double dMinDistM = m_stProviders.fnGetMinFrontObstacleM();
-            if (!std::isfinite(dMinDistM) || dMinDistM <= stProfile.dHumanStandoffBrakeM)
+            if (!std::isfinite(stProfile.dHumanStandoffBrakeM) || !std::isfinite(dMinDistM) || dMinDistM <= stProfile.dHumanStandoffBrakeM)
             {
                 return true;
             }
         }
-        if (!stProfile.bEnableStereoObstacles)
-        {
-            return false;
-        }
-        return !GetLocalObstacles().empty();
+        return !GetLocalObstaclesWithProfile(stProfile).empty();
     }
 
     double SafetyMonitor::EvaluateVectorSlopeDeg(const geoops::RoverPose& stPose, double dTargetHeadingDeg, double dRangeM) const

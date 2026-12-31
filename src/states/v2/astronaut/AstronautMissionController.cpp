@@ -68,16 +68,15 @@ namespace statemachine::v2
         m_dFollowingElapsedS        = 0.0;
         m_dAstronautTotalMovedM     = 0.0;
         m_dStationaryElapsedS       = 0.0;
+        m_dStationaryRefDistM       = 0.0;
         m_bHasLastPersonDist        = false;
-        if (m_bFollowGpsFaultSent && m_eStatus == AstronautStatusFlag::FAULT)
-        {
-            m_eStatus = AstronautStatusFlag::EXECUTING;
-        }
-        m_bFollowGpsWaitActive = false;
-        m_bFollowGpsFaultSent  = false;
-        m_dStayStationaryS     = 0.0;
+        m_bFollowGpsWaitActive      = false;
+        m_bFollowGpsFaultSent       = false;
+        m_bHasStayAnchor            = false;
+        m_dStayStationaryS          = 0.0;
         ResetAlignState();
         m_dWinchElapsedS      = 0.0;
+        m_dWinchStaleS        = 0.0;
         m_dWinchNoProgressS   = 0.0;
         m_fLastWinchPosM      = 0.0f;
         m_bHasWinchPos        = false;
@@ -160,20 +159,27 @@ namespace statemachine::v2
         m_bAlignBackwards   = false;
     }
 
-    void AstronautMissionController::PrepareForPickRetry(bool bExhausted)
+    void AstronautMissionController::PrepareForPickRetry(bool bExhausted, bool bStowActive)
     {
         m_rDrive.Stop();
-        m_rAutohead.SetWinchEffort(0.0f);
+        if (!bStowActive)
+        {
+            m_rAutohead.SetWinchEffort(0.0f);
+        }
         m_rAutohead.SetGripperClosed(false);
         m_rAutohead.SetUnderLightEnabled(false);
         ResetAlignState();
         m_dWinchElapsedS      = 0.0;
+        m_dWinchStaleS        = 0.0;
         m_dWinchNoProgressS   = 0.0;
         m_bHasWinchPos        = false;
         m_dWinchRaiseElapsedS = 0.0;
         if (bExhausted)
         {
-            m_rAutohead.StartSafeStow();
+            if (!bStowActive)
+            {
+                m_rAutohead.StartSafeStow();
+            }
             TransitionTo(AstronautSubState::Sub_AwaitingFetch, AstronautStatusFlag::FAULT);
         }
         else
@@ -259,6 +265,8 @@ namespace statemachine::v2
         if (m_bFollowGpsFaultSent && m_eStatus == AstronautStatusFlag::FAULT)
         {
             m_eStatus = AstronautStatusFlag::EXECUTING;
+            m_rLighting.PublishAstronautSubState(static_cast<uint8_t>(m_eSubState), static_cast<uint8_t>(m_eStatus));
+            m_rLighting.PublishAstronautFeedback(static_cast<uint8_t>(m_eSubState), static_cast<uint8_t>(m_eStatus));
         }
         m_bFollowGpsWaitActive = false;
         m_bFollowGpsFaultSent  = false;
@@ -278,7 +286,8 @@ namespace statemachine::v2
                 m_rAutohead.SetWinchEffort(0.0f);
                 m_rAutohead.SetUnderLightEnabled(false);
                 m_rAutohead.StartSafeStow();
-                if ((stTelem.bFresh && stTelem.bHomeSwitch && m_dGripperDwellS >= constants::DROP_SETTLE_TIME_S) || m_bPickSecured)
+                const bool bPickStillOnGround = m_rPerception.GetDownwardPickDetection().bDetected;
+                if ((stTelem.bFresh && stTelem.bHomeSwitch && m_dGripperDwellS >= constants::DROP_SETTLE_TIME_S && !bPickStillOnGround) || m_bPickSecured)
                 {
                     m_bPickSecured = true;
                     TransitionTo(AstronautSubState::Sub_AwaitingCome, AstronautStatusFlag::AWAITING_INPUT);
@@ -332,6 +341,12 @@ namespace statemachine::v2
         ApplySubStateProfile();
     }
 
+    void AstronautMissionController::RefreshOnStowWait()
+    {
+        m_dLastTickS = m_rClock.NowSeconds();
+        ApplySubStateProfile();
+    }
+
     bool AstronautMissionController::CheckGestureDebounce(const IPerceptionService::PersonDetection& stDet, AstronautPoseGesture eTarget)
     {
         if (!stDet.bDetected || stDet.bIsRedBlobFallback)
@@ -346,7 +361,7 @@ namespace statemachine::v2
         m_bHasPoseFrameSeq    = true;
         m_ullLastPoseFrameSeq = stDet.ullFrameSeq;
 
-        if (stDet.unPoseClass == static_cast<uint8_t>(eTarget) && stDet.dConfidence >= constants::GESTURE_MIN_CONFIDENCE)
+        if (stDet.unPoseClass == static_cast<uint8_t>(eTarget) && std::isfinite(stDet.dConfidence) && stDet.dConfidence >= constants::GESTURE_MIN_CONFIDENCE)
         {
             if (m_eDebouncedGesture != eTarget)
             {
@@ -368,7 +383,13 @@ namespace statemachine::v2
     void AstronautMissionController::EnterHoldingStay()
     {
         m_rDrive.Stop();
-        m_stStayAnchorPose = m_rPose.GetPose().stPose;
+        const auto stSnap  = m_rPose.GetPose();
+        const auto stCoord = stSnap.stPose.GetGPSCoordinate();
+        m_bHasStayAnchor   = stSnap.bGpsHealthy && std::isfinite(stCoord.dLatitude) && std::isfinite(stCoord.dLongitude);
+        if (m_bHasStayAnchor)
+        {
+            m_stStayAnchorPose = stSnap.stPose;
+        }
         m_dStayStationaryS = 0.0;
         StartGreenFlash();
         TransitionTo(AstronautSubState::Sub_HoldingStay, AstronautStatusFlag::EXECUTING);
@@ -436,7 +457,13 @@ namespace statemachine::v2
         m_rDrive.Stop();
         m_rAutohead.SetWinchEffort(0.0f);
         m_rAutohead.SetUnderLightEnabled(false);
-        m_dLastTickS            = m_rClock.NowSeconds();
+        m_dLastTickS = m_rClock.NowSeconds();
+        if (m_dFlashRemainingS > 0.0)
+        {
+            m_rLighting.SetLighting(MultimediaBoard::MultimediaBoardLightingState::eAutonomy);
+        }
+        m_dFlashRemainingS      = 0.0;
+        m_dHeartbeatAccumS      = 0.0;
         m_dFollowingElapsedS    = 0.0;
         m_dAstronautTotalMovedM = 0.0;
         m_dStationaryElapsedS   = 0.0;
@@ -446,6 +473,7 @@ namespace statemachine::v2
         m_dStayStationaryS      = 0.0;
         ResetAlignState();
         m_dWinchElapsedS      = 0.0;
+        m_dWinchStaleS        = 0.0;
         m_dWinchNoProgressS   = 0.0;
         m_bHasWinchPos        = false;
         m_dGripperDwellS      = 0.0;
@@ -459,13 +487,24 @@ namespace statemachine::v2
         m_bPickSecured        = false;
         m_bInjectedPick       = false;
 
+        m_bHasStayAnchor      = false;
         if (eTarget == AstronautSubState::Sub_HoldingStay)
         {
-            m_stStayAnchorPose = m_rPose.GetPose().stPose;
+            const auto stSnap  = m_rPose.GetPose();
+            const auto stCoord = stSnap.stPose.GetGPSCoordinate();
+            m_bHasStayAnchor   = stSnap.bGpsHealthy && std::isfinite(stCoord.dLatitude) && std::isfinite(stCoord.dLongitude);
+            if (m_bHasStayAnchor)
+            {
+                m_stStayAnchorPose = stSnap.stPose;
+            }
         }
         if (eTarget == AstronautSubState::Sub_AwaitingCome || eTarget == AstronautSubState::Sub_Coming || eTarget == AstronautSubState::Sub_AwaitingGive)
         {
             m_bPickSecured  = true;
+            m_bInjectedPick = true;
+        }
+        else if (eTarget == AstronautSubState::Sub_DroppingPick)
+        {
             m_bInjectedPick = true;
         }
         const AstronautStatusFlag eFlag = (eTarget == AstronautSubState::Sub_MissionComplete) ? AstronautStatusFlag::SUCCEEDED : AstronautStatusFlag::AWAITING_INPUT;
@@ -522,8 +561,10 @@ namespace statemachine::v2
             m_dFollowingElapsedS    = 0.0;
             m_dAstronautTotalMovedM = 0.0;
             m_dStationaryElapsedS   = 0.0;
+            m_dStationaryRefDistM   = 0.0;
             m_bHasLastPersonDist    = false;
             m_bFollowGpsWaitActive  = false;
+            m_bFollowGpsFaultSent   = false;
             TransitionTo(AstronautSubState::Sub_Following, AstronautStatusFlag::EXECUTING);
         }
     }
@@ -536,7 +577,7 @@ namespace statemachine::v2
         if (m_rSafety.IsTiltLimitExceeded(stPose))
         {
             m_rDrive.Stop();
-            m_rDispatcher.EnqueueExternalEvent(Event::eTiltLimitExceeded);
+            m_rDispatcher.EnqueueEvent(Event::eTiltLimitExceeded);
             return;
         }
         if (m_rSafety.ShouldTriggerCliffReverse())
@@ -545,12 +586,7 @@ namespace statemachine::v2
             m_rDispatcher.EnqueueEvent(Event::eReverse);
             return;
         }
-        if (m_rSafety.IsObstacleBlocked())
-        {
-            m_rDrive.Stop();
-            return;
-        }
-        // Preemption into Stay! if CMD_STAY or T-Pose arrives within 3.0 m.
+        // Preemption into Stay! runs before obstacle brake so a stopped astronaut <= 1.8 m never starves CMD_STAY/T-Pose.
         const bool bStayCmd = optCmd.has_value() && *optCmd == static_cast<uint8_t>(AstronautCommand::CMD_STAY);
         if (!stDet.bDetected || !std::isfinite(stDet.dDistanceM) || stDet.dDistanceM <= 0.0 || stDet.dDistanceM > astro_ctrl_detail::GESTURE_MAX_RANGE_M)
         {
@@ -572,19 +608,31 @@ namespace statemachine::v2
 
         if (stDet.bDetected && std::isfinite(stDet.dDistanceM) && stDet.dDistanceM > 0.0)
         {
+            if (m_bFollowGpsFaultSent && m_eStatus == AstronautStatusFlag::FAULT)
+            {
+                m_eStatus = AstronautStatusFlag::EXECUTING;
+                m_rLighting.PublishAstronautSubState(static_cast<uint8_t>(m_eSubState), static_cast<uint8_t>(m_eStatus));
+                m_rLighting.PublishAstronautFeedback(static_cast<uint8_t>(m_eSubState), static_cast<uint8_t>(m_eStatus));
+            }
             m_bFollowGpsWaitActive = false;
+            m_bFollowGpsFaultSent  = false;
             if (m_bHasLastPersonDist)
             {
-                const double dDelta = std::abs(stDet.dDistanceM - m_dLastPersonDistM);
-                m_dAstronautTotalMovedM += dDelta;
-                if (dDelta < astro_ctrl_detail::STATIONARY_DELTA_M)
+                m_dAstronautTotalMovedM += std::abs(stDet.dDistanceM - m_dLastPersonDistM);
+                // Anchor-based stationary window works identically across 60 Hz, 10 Hz, and 1 Hz ticks.
+                if (std::abs(stDet.dDistanceM - m_dStationaryRefDistM) < astro_ctrl_detail::STATIONARY_DELTA_M)
                 {
                     m_dStationaryElapsedS += dDtS;
                 }
                 else
                 {
                     m_dStationaryElapsedS = 0.0;
+                    m_dStationaryRefDistM = stDet.dDistanceM;
                 }
+            }
+            else
+            {
+                m_dStationaryRefDistM = stDet.dDistanceM;
             }
             m_bHasLastPersonDist       = true;
             m_dLastPersonDistM         = stDet.dDistanceM;
@@ -599,16 +647,27 @@ namespace statemachine::v2
                 return;
             }
 
-            if (stDet.dDistanceM <= constants::ASTRONAUT_STANDOFF_HARD_BRAKE_M || stDet.dDistanceM <= astro_ctrl_detail::FOLLOW_TARGET_M)
+            if (m_rSafety.IsObstacleBlocked() || stDet.dDistanceM <= constants::ASTRONAUT_STANDOFF_HARD_BRAKE_M || stDet.dDistanceM <= astro_ctrl_detail::FOLLOW_TARGET_M)
             {
                 m_rDrive.Stop();
                 return;
             }
 
+            const double dCurHdg = stPose.stPose.GetCompassHeading();
+            if (!std::isfinite(dCurHdg) || !std::isfinite(stDet.dYawOffsetDeg))
+            {
+                m_rDrive.Stop();
+                return;
+            }
             const double dEffort  = std::clamp((stDet.dDistanceM - astro_ctrl_detail::FOLLOW_TARGET_M) * 0.25, 0.15, constants::FOLLOW_MAX_EFFORT);
-            const double dCurHdg  = stPose.stPose.GetCompassHeading();
             const double dGoalHdg = numops::InputAngleModulus(dCurHdg + stDet.dYawOffsetDeg, 0.0, 360.0);
             m_rDrive.DriveHeading({dEffort, dGoalHdg, dCurHdg, false});
+            return;
+        }
+
+        if (m_rSafety.IsObstacleBlocked())
+        {
+            m_rDrive.Stop();
             return;
         }
 
@@ -637,13 +696,20 @@ namespace statemachine::v2
         {
             m_eStatus = AstronautStatusFlag::EXECUTING;
             m_rLighting.PublishAstronautSubState(static_cast<uint8_t>(m_eSubState), static_cast<uint8_t>(m_eStatus));
+            m_rLighting.PublishAstronautFeedback(static_cast<uint8_t>(m_eSubState), static_cast<uint8_t>(m_eStatus));
         }
         m_bFollowGpsWaitActive = false;
         m_bFollowGpsFaultSent  = false;
         if (const auto optAstro = m_rComms.GetAstronautGPS(); optAstro.has_value())
         {
+            const double dCurHdg    = stPose.stPose.GetCompassHeading();
             const double dTargetHdg = geoops::CalculateGeoMeasurement(stPose.stPose.GetGPSCoordinate(), *optAstro).dStartRelativeBearing;
-            const double dErrDeg    = numops::AngularDifference(stPose.stPose.GetCompassHeading(), dTargetHdg);
+            if (!std::isfinite(dCurHdg) || !std::isfinite(dTargetHdg))
+            {
+                m_rDrive.Stop();
+                return;
+            }
+            const double dErrDeg = numops::AngularDifference(dCurHdg, dTargetHdg);
             if (std::abs(dErrDeg) <= astro_ctrl_detail::HEADING_DEADBAND_DEG)
             {
                 m_rDrive.Stop();
@@ -674,8 +740,17 @@ namespace statemachine::v2
                                                     std::optional<uint8_t> optCmd)
     {
         m_rDrive.Stop();
+        if (!m_bHasStayAnchor && stPose.bGpsHealthy)
+        {
+            const auto stCoord = stPose.stPose.GetGPSCoordinate();
+            if (std::isfinite(stCoord.dLatitude) && std::isfinite(stCoord.dLongitude))
+            {
+                m_stStayAnchorPose = stPose.stPose;
+                m_bHasStayAnchor   = true;
+            }
+        }
         double dSepM = 0.0;
-        if (const auto optAstro = m_rComms.GetAstronautGPS(); optAstro.has_value() && stPose.bGpsHealthy)
+        if (const auto optAstro = m_rComms.GetAstronautGPS(); optAstro.has_value() && stPose.bGpsHealthy && m_bHasStayAnchor)
         {
             dSepM = geoops::CalculateGeoMeasurement(m_stStayAnchorPose.GetGPSCoordinate(), *optAstro).dDistanceMeters;
         }
@@ -683,10 +758,16 @@ namespace statemachine::v2
         {
             dSepM = stDet.dDistanceM;
         }
+        if (!std::isfinite(dSepM))
+        {
+            m_dStayStationaryS = 0.0;
+            return;
+        }
 
+        // URC rule strictly requires > 20.0 m separation before Fetch! preemption.
         const bool bFetchPreempt =
             (optCmd.has_value() && *optCmd == static_cast<uint8_t>(AstronautCommand::CMD_FETCH)) || CheckGestureDebounce(stDet, AstronautPoseGesture::HIGH_V);
-        if (bFetchPreempt && dSepM >= 20.0)
+        if (bFetchPreempt && dSepM > 20.0)
         {
             ResetAlignState();
             TransitionTo(AstronautSubState::Sub_AligningPick, AstronautStatusFlag::EXECUTING);
@@ -713,13 +794,8 @@ namespace statemachine::v2
         const bool bCmd = optCmd.has_value() && *optCmd == static_cast<uint8_t>(AstronautCommand::CMD_FETCH);
         if (bCmd || CheckGestureDebounce(stDet, AstronautPoseGesture::HIGH_V))
         {
-            m_nFetchAttempts    = 0;
-            m_bAlignStage2      = false;
-            m_bCheckedEntryPick = false;
-            m_dAlignElapsedS    = 0.0;
-            m_dCenterHoldS      = 0.0;
-            m_dCreepElapsedS    = 0.0;
-            m_bAlignBackwards   = false;
+            m_nFetchAttempts = 0;
+            ResetAlignState();
             TransitionTo(AstronautSubState::Sub_AligningPick, AstronautStatusFlag::EXECUTING);
         }
     }
@@ -746,7 +822,7 @@ namespace statemachine::v2
             if (m_rSafety.IsTiltLimitExceeded(stPose))
             {
                 m_rDrive.Stop();
-                m_rDispatcher.EnqueueExternalEvent(Event::eTiltLimitExceeded);
+                m_rDispatcher.EnqueueEvent(Event::eTiltLimitExceeded);
                 return;
             }
             if (m_rSafety.ShouldTriggerCliffReverse())
@@ -774,8 +850,13 @@ namespace statemachine::v2
             {
                 if (stFront.dDistanceM > constants::APPROACH_MARKER_STOP_DISTANCE_M)
                 {
-                    m_dCreepElapsedS      = 0.0;
-                    const double dCurHdg  = stPose.stPose.GetCompassHeading();
+                    m_dCreepElapsedS     = 0.0;
+                    const double dCurHdg = stPose.stPose.GetCompassHeading();
+                    if (!std::isfinite(dCurHdg) || !std::isfinite(stFront.dYawOffsetDeg))
+                    {
+                        m_rDrive.Stop();
+                        return;
+                    }
                     const double dGoalHdg = numops::InputAngleModulus(dCurHdg + stFront.dYawOffsetDeg, 0.0, 360.0);
                     m_rDrive.DriveHeading({constants::APPROACH_MARKER_MAX_EFFORT, dGoalHdg, dCurHdg, false});
                     return;
@@ -798,13 +879,13 @@ namespace statemachine::v2
         if (m_rSafety.IsTiltLimitExceeded(stPose))
         {
             m_rDrive.Stop();
-            m_rDispatcher.EnqueueExternalEvent(Event::eTiltLimitExceeded);
+            m_rDispatcher.EnqueueEvent(Event::eTiltLimitExceeded);
             return;
         }
         if (m_bAlignBackwards && m_rSafety.ShouldTriggerCliffReverse())
         {
-            m_rDrive.Stop();
-            m_rDispatcher.EnqueueEvent(Event::eReverse);
+            ++m_nFetchAttempts;
+            PrepareForPickRetry(m_nFetchAttempts >= constants::MAX_FETCH_ATTEMPTS);
             return;
         }
         m_dAlignElapsedS += dDtS;
@@ -822,6 +903,7 @@ namespace statemachine::v2
             {
                 if (m_rPerception.GetFrontPickDetection().bDetected)
                 {
+                    m_rAutohead.SetUnderLightEnabled(false);
                     ResetAlignState();
                     return;
                 }
@@ -859,6 +941,7 @@ namespace statemachine::v2
             if (m_dCenterHoldS >= astro_ctrl_detail::CENTER_HOLD_S)
             {
                 m_dWinchElapsedS    = 0.0;
+                m_dWinchStaleS      = 0.0;
                 m_dWinchNoProgressS = 0.0;
                 m_bHasWinchPos      = false;
                 m_rAutohead.SetGripperClosed(false);
@@ -899,6 +982,7 @@ namespace statemachine::v2
             m_rAutohead.SetWinchEffort(0.0f);
             m_dGripperDwellS      = 0.0;
             m_dWinchRaiseElapsedS = 0.0;
+            m_dWinchStaleS        = 0.0;
             m_dWinchNoProgressS   = 0.0;
             m_bHasWinchPos        = false;
             TransitionTo(AstronautSubState::Sub_GraspingPick, AstronautStatusFlag::EXECUTING);
@@ -907,6 +991,7 @@ namespace statemachine::v2
 
         if (stTelem.bFresh)
         {
+            m_dWinchStaleS = 0.0;
             if (!m_bHasWinchPos || std::abs(stTelem.fWinchPositionM - m_fLastWinchPosM) >= astro_ctrl_detail::WINCH_PROGRESS_EPS_M)
             {
                 m_bHasWinchPos      = true;
@@ -920,16 +1005,17 @@ namespace statemachine::v2
         }
         else
         {
+            m_dWinchStaleS += dDtS;
             m_dWinchNoProgressS += dDtS;
         }
 
         const bool bFreshFault = stTelem.bFresh && (stTelem.unFaultCode != 0 || stTelem.fWinchPositionM >= constants::WINCH_MAX_DEPTH_M);
-        const bool bStaleFault = !stTelem.bFresh && m_dWinchElapsedS >= astro_ctrl_detail::WINCH_STALE_GRACE_S;
+        const bool bStaleFault = !stTelem.bFresh && m_dWinchStaleS >= astro_ctrl_detail::WINCH_STALE_GRACE_S;
         if (bStaleFault || bFreshFault || m_dWinchNoProgressS >= constants::WINCH_STALL_TIMEOUT_S || m_dWinchElapsedS >= astro_ctrl_detail::WINCH_MAX_DEPLOY_S)
         {
             m_rAutohead.StartSafeStow();
             ++m_nFetchAttempts;
-            PrepareForPickRetry(m_nFetchAttempts >= constants::MAX_FETCH_ATTEMPTS);
+            PrepareForPickRetry(m_nFetchAttempts >= constants::MAX_FETCH_ATTEMPTS, true);
         }
     }
 
@@ -949,6 +1035,7 @@ namespace statemachine::v2
         m_dWinchRaiseElapsedS += dDtS;
         if (stTelem.bFresh)
         {
+            m_dWinchStaleS = 0.0;
             if (!m_bHasWinchPos || std::abs(stTelem.fWinchPositionM - m_fLastWinchPosM) >= astro_ctrl_detail::WINCH_PROGRESS_EPS_M)
             {
                 m_bHasWinchPos      = true;
@@ -962,22 +1049,23 @@ namespace statemachine::v2
         }
         else
         {
+            m_dWinchStaleS += dDtS;
             m_dWinchNoProgressS += dDtS;
         }
 
         const bool bFreshFault = stTelem.bFresh && stTelem.unFaultCode != 0;
-        const bool bStaleFault = !stTelem.bFresh && m_dWinchRaiseElapsedS >= astro_ctrl_detail::WINCH_STALE_GRACE_S;
+        const bool bStaleFault = !stTelem.bFresh && m_dWinchStaleS >= astro_ctrl_detail::WINCH_STALE_GRACE_S;
         if (bStaleFault || bFreshFault || m_dWinchNoProgressS >= constants::WINCH_STALL_TIMEOUT_S || m_dWinchRaiseElapsedS >= astro_ctrl_detail::WINCH_MAX_DEPLOY_S)
         {
             m_rAutohead.StartSafeStow();
             ++m_nFetchAttempts;
-            PrepareForPickRetry(m_nFetchAttempts >= constants::MAX_FETCH_ATTEMPTS);
+            PrepareForPickRetry(m_nFetchAttempts >= constants::MAX_FETCH_ATTEMPTS, true);
             return;
         }
 
-        m_rAutohead.SetWinchEffort(constants::WINCH_RAISE_EFFORT);
         if (!stTelem.bFresh || !stTelem.bHomeSwitch)
         {
+            m_rAutohead.SetWinchEffort(constants::WINCH_RAISE_EFFORT);
             return;
         }
 
@@ -1018,7 +1106,7 @@ namespace statemachine::v2
         if (m_rSafety.IsTiltLimitExceeded(stPose))
         {
             m_rDrive.Stop();
-            m_rDispatcher.EnqueueExternalEvent(Event::eTiltLimitExceeded);
+            m_rDispatcher.EnqueueEvent(Event::eTiltLimitExceeded);
             return;
         }
         if (m_rSafety.ShouldTriggerCliffReverse())
@@ -1027,12 +1115,8 @@ namespace statemachine::v2
             m_rDispatcher.EnqueueEvent(Event::eReverse);
             return;
         }
-        if (m_rSafety.IsObstacleBlocked())
-        {
-            m_rDrive.Stop();
-            return;
-        }
         // Dropped-pick autonomous recovery (URC Q&A #30), debounced on 2 distinct frames.
+        // Kept above IsObstacleBlocked() so a standoff brake cannot hide a dropped pick.
         if (m_bPickSecured && !m_bInjectedPick && m_nFetchAttempts < constants::MAX_FETCH_ATTEMPTS)
         {
             const auto stDown = m_rPerception.GetDownwardPickDetection();
@@ -1058,24 +1142,44 @@ namespace statemachine::v2
 
         if (stDet.bDetected && std::isfinite(stDet.dDistanceM) && stDet.dDistanceM > 0.0 && stDet.dDistanceM <= astro_ctrl_detail::COME_VISUAL_SWITCH_M)
         {
-            if (m_bComeBlindAlertSent)
-            {
-                m_eStatus = AstronautStatusFlag::EXECUTING;
-                m_rLighting.PublishAstronautSubState(static_cast<uint8_t>(m_eSubState), static_cast<uint8_t>(m_eStatus));
-            }
-            m_dComeBlindScanS     = 0.0;
-            m_bComeBlindAlertSent = false;
+            // Check arrival before IsObstacleBlocked() so the <= 1.8 m standoff brake cannot deadlock Sub_Coming.
             if (stDet.dDistanceM <= constants::ASTRONAUT_STANDOFF_TARGET_MAX_M)
             {
+                m_dComeBlindScanS     = 0.0;
+                m_bComeBlindAlertSent = false;
                 m_rDrive.Stop();
                 StartGreenFlash();
                 TransitionTo(AstronautSubState::Sub_AwaitingGive, AstronautStatusFlag::AWAITING_INPUT);
                 return;
             }
+            if (m_rSafety.IsObstacleBlocked())
+            {
+                m_rDrive.Stop();
+                return;
+            }
+            if (m_bComeBlindAlertSent)
+            {
+                m_eStatus = AstronautStatusFlag::EXECUTING;
+                m_rLighting.PublishAstronautSubState(static_cast<uint8_t>(m_eSubState), static_cast<uint8_t>(m_eStatus));
+                m_rLighting.PublishAstronautFeedback(static_cast<uint8_t>(m_eSubState), static_cast<uint8_t>(m_eStatus));
+            }
+            m_dComeBlindScanS     = 0.0;
+            m_bComeBlindAlertSent = false;
             const double dEffort  = std::clamp((stDet.dDistanceM - astro_ctrl_detail::FOLLOW_TARGET_M) * 0.15, 0.15, constants::FOLLOW_MAX_EFFORT);
             const double dCurHdg  = stPose.stPose.GetCompassHeading();
+            if (!std::isfinite(dCurHdg) || !std::isfinite(stDet.dYawOffsetDeg))
+            {
+                m_rDrive.Stop();
+                return;
+            }
             const double dGoalHdg = numops::InputAngleModulus(dCurHdg + stDet.dYawOffsetDeg, 0.0, 360.0);
             m_rDrive.DriveHeading({dEffort, dGoalHdg, dCurHdg, false});
+            return;
+        }
+
+        if (m_rSafety.IsObstacleBlocked())
+        {
+            m_rDrive.Stop();
             return;
         }
 
@@ -1085,8 +1189,21 @@ namespace statemachine::v2
             m_rDrive.Stop();
             return;
         }
+        const auto stRoverCoord = stPose.stPose.GetGPSCoordinate();
+        if (!std::isfinite(stRoverCoord.dLatitude) || !std::isfinite(stRoverCoord.dLongitude) || !std::isfinite(optAstro->dLatitude) ||
+            !std::isfinite(optAstro->dLongitude))
+        {
+            m_rDrive.Stop();
+            return;
+        }
 
-        const auto stMeas = geoops::CalculateGeoMeasurement(stPose.stPose.GetGPSCoordinate(), *optAstro);
+        const auto stMeas    = geoops::CalculateGeoMeasurement(stRoverCoord, *optAstro);
+        const double dCurHdg = stPose.stPose.GetCompassHeading();
+        if (!std::isfinite(stMeas.dDistanceMeters) || !std::isfinite(stMeas.dStartRelativeBearing) || !std::isfinite(dCurHdg))
+        {
+            m_rDrive.Stop();
+            return;
+        }
         if (stMeas.dDistanceMeters <= constants::COME_GNSS_BLIND_STOP_M)
         {
             m_dComeBlindScanS += dDtS;
@@ -1108,15 +1225,33 @@ namespace statemachine::v2
             return;
         }
 
-        m_rDrive.DriveHeading({constants::FOLLOW_MAX_EFFORT, stMeas.dStartRelativeBearing, stPose.stPose.GetCompassHeading(), false});
+        m_dComeBlindScanS = 0.0;
+        if (m_bComeBlindAlertSent)
+        {
+            m_bComeBlindAlertSent = false;
+            m_eStatus             = AstronautStatusFlag::EXECUTING;
+            m_rLighting.PublishAstronautSubState(static_cast<uint8_t>(m_eSubState), static_cast<uint8_t>(m_eStatus));
+            m_rLighting.PublishAstronautFeedback(static_cast<uint8_t>(m_eSubState), static_cast<uint8_t>(m_eStatus));
+        }
+        m_rDrive.DriveHeading({constants::FOLLOW_MAX_EFFORT, stMeas.dStartRelativeBearing, dCurHdg, false});
     }
 
     void AstronautMissionController::RunAwaitingGive(const IPerceptionService::PersonDetection& stDet, std::optional<uint8_t> optCmd)
     {
         m_rDrive.Stop();
-        const bool bCmd          = optCmd.has_value() && *optCmd == static_cast<uint8_t>(AstronautCommand::CMD_GIVE);
-        const bool bCloseGesture = stDet.bDetected && std::isfinite(stDet.dDistanceM) && stDet.dDistanceM > 0.0 &&
-                                   stDet.dDistanceM <= astro_ctrl_detail::GESTURE_MAX_RANGE_M && CheckGestureDebounce(stDet, AstronautPoseGesture::HANDS_FORWARD);
+        const bool bCmd     = optCmd.has_value() && *optCmd == static_cast<uint8_t>(AstronautCommand::CMD_GIVE);
+        const bool bInRange = stDet.bDetected && std::isfinite(stDet.dDistanceM) && stDet.dDistanceM > 0.0 && stDet.dDistanceM <= astro_ctrl_detail::GESTURE_MAX_RANGE_M;
+        bool bCloseGesture  = false;
+        if (bInRange)
+        {
+            bCloseGesture = CheckGestureDebounce(stDet, AstronautPoseGesture::HANDS_FORWARD);
+        }
+        else
+        {
+            m_nGestureConsecutiveFrames = 0;
+            m_eDebouncedGesture         = AstronautPoseGesture::NONE;
+            m_bHasPoseFrameSeq          = false;
+        }
         if (bCmd || bCloseGesture)
         {
             m_dDropElapsedS = 0.0;
@@ -1131,6 +1266,7 @@ namespace statemachine::v2
     {
         (void) optCmd;
         m_rDrive.Stop();
+        m_rAutohead.SetGripperClosed(false);
         m_dDropElapsedS += dDtS;
         if (m_dDropElapsedS < constants::DROP_SETTLE_TIME_S)
         {
@@ -1140,7 +1276,7 @@ namespace statemachine::v2
         const bool bDownSeen = m_rPerception.GetDownwardPickDetection().bDetected;
         if (!bDownSeen)
         {
-            m_dDropClearS += dDtS;
+            m_dDropClearS += std::min(dDtS, m_dDropElapsedS - constants::DROP_SETTLE_TIME_S);
         }
         else
         {
@@ -1150,6 +1286,10 @@ namespace statemachine::v2
         const double dTimeoutS = m_bInjectedPick ? constants::DROP_INJECT_TIMEOUT_S : constants::DROP_CONFIRM_TIMEOUT_S;
         if (m_dDropClearS >= astro_ctrl_detail::DROP_CLEAR_CONFIRM_S || m_dDropElapsedS >= dTimeoutS)
         {
+            if (m_dDropClearS < astro_ctrl_detail::DROP_CLEAR_CONFIRM_S)
+            {
+                LOG_WARNING(logging::g_qSharedLogger, "AstronautMissionController: dropping pick completed on timeout ({:.1f}s) without clear confirmation.", dTimeoutS);
+            }
             m_rAutohead.SetUnderLightEnabled(false);
             m_bPickSecured = false;
             StartGreenFlash();

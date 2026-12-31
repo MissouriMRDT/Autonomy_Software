@@ -37,7 +37,7 @@ namespace statemachine::v2
         for (const auto& stObs : vObstacles)
         {
             const double dDistM = geoops::CalculateGeoMeasurement(stObs.GetGPSCoordinate(), stGoalCoord).dDistanceMeters;
-            if (dDistM <= stObs.dRadius + GRID_MARGIN_M)
+            if (!std::isfinite(dDistM) || !std::isfinite(stObs.dRadius) || stObs.dRadius < 0.0 || dDistM <= stObs.dRadius + GRID_MARGIN_M)
             {
                 continue;
             }
@@ -110,7 +110,7 @@ namespace statemachine::v2
         if (m_optActiveGoal.has_value() && m_optActiveGoal->eType == geoops::WaypointType::eAstronautWaypoint)
         {
             const double dDistToGoal = geoops::CalculateGeoMeasurement(stPose.stPose.GetGPSCoordinate(), m_optActiveGoal->GetGPSCoordinate()).dDistanceMeters;
-            bSkipMacroReplan         = (dDistToGoal <= constants::ASTRONAUT_GOAL_NAV_MASK_RADIUS_M);
+            bSkipMacroReplan         = !std::isfinite(dDistToGoal) || (dDistToGoal <= constants::ASTRONAUT_GOAL_NAV_MASK_RADIUS_M);
         }
 
         if (bSkipMacroReplan)
@@ -120,22 +120,25 @@ namespace statemachine::v2
         }
         else if (m_optActiveGoal.has_value() && stStep.bHasPath && !stStep.bReachedPathEnd)
         {
-            bool bTriggerReplan = (stStep.dCrossTrackErrorM > constants::MACRO_REPLAN_CROSS_TRACK_M);
-            if (std::abs(stPose.dVelocityMps) < 0.05)
+            bool bTriggerReplan = std::isfinite(stStep.dCrossTrackErrorM) && (stStep.dCrossTrackErrorM > constants::MACRO_REPLAN_CROSS_TRACK_M);
+            if (std::isfinite(stPose.dVelocityMps))
             {
-                if (!m_bStallTimerActive)
+                if (std::abs(stPose.dVelocityMps) < 0.05)
                 {
-                    m_bStallTimerActive = true;
-                    m_dStallStartSec    = dNowS;
+                    if (!m_bStallTimerActive)
+                    {
+                        m_bStallTimerActive = true;
+                        m_dStallStartSec    = dNowS;
+                    }
+                    else if ((dNowS - m_dStallStartSec) > constants::MACRO_REPLAN_STALL_TIME_S)
+                    {
+                        bTriggerReplan = true;
+                    }
                 }
-                else if ((dNowS - m_dStallStartSec) > constants::MACRO_REPLAN_STALL_TIME_S)
+                else
                 {
-                    bTriggerReplan = true;
+                    m_bStallTimerActive = false;
                 }
-            }
-            else
-            {
-                m_bStallTimerActive = false;
             }
 
             if (bTriggerReplan && !m_rDrive.IsAbortLatched() && (dNowS - m_dLastMacroReplanSec) >= constants::MACRO_REPLAN_STALL_TIME_S)

@@ -11,6 +11,7 @@
 
 /// \cond
 #include <gtest/gtest.h>
+#include <limits>
 
 /// \endcond
 
@@ -40,7 +41,7 @@ TEST_F(ScanningForMarkerStateV2Test, AcquiresTagAfterThreeDistinctFramesOver80Pc
     ScanningForMarkerState stScan(stWaypoints, stPose, stPerception, stDrive, stSafety, stClock, stDispatch, stRetries);
     stScan.Enter();
 
-    stPerception.stMarker = {true, 2, 5.0, 0.0, false, false, {}, 0.85, 1, 0.0};
+    stPerception.stMarker = {true, 2, 5.0, 0.0, false, {}, 0.85, 1, 0.0};
     stScan.Run();
     stScan.Run();    // Same frame seq -> ignored.
     stScan.Run();
@@ -107,4 +108,42 @@ TEST_F(ScanningForMarkerStateV2Test, Completes360DegScanAndRespectsTimeoutAndPau
     stScan.Run();
     ASSERT_FALSE(stDispatch.vExternal.empty());
     EXPECT_EQ(stDispatch.vExternal.back(), Event::eAbort);
+}
+
+TEST_F(ScanningForMarkerStateV2Test, ConfidenceGuardsScanCycleLimitAndNonFiniteHeading)
+{
+    FakeWaypointService stWaypoints;
+    FakePoseService stPose;
+    FakePerceptionService stPerception;
+    FakeDriveService stDrive;
+    FakeSafetyService stSafety;
+    FakeClock stClock;
+    FakeEventDispatcher stDispatch;
+    LegRetryContext stRetries;
+
+    stWaypoints.qWaypoints.emplace_back(geoops::GPSCoordinate(37.95, -91.77), geoops::WaypointType::eTagWaypoint, 10.0, 2);
+    stPose.stSnapshot.bYawFeedbackHealthy = true;
+    stPose.stSnapshot.stPose              = geoops::RoverPose(geoops::GPSCoordinate(37.95, -91.77), 350.0);
+
+    ScanningForMarkerState stScan(stWaypoints, stPose, stPerception, stDrive, stSafety, stClock, stDispatch, stRetries);
+    stScan.Enter();
+
+    // Frame seq 0 accepted, low/NaN confidence resets counter.
+    stPerception.stMarker = {true, 2, 5.0, 0.0, false, {}, 0.90, 0, 0.0};
+    stScan.Run();
+    stPerception.stMarker = {true, 2, 5.0, 0.0, false, {}, std::numeric_limits<double>::quiet_NaN(), 1, 0.0};
+    stScan.Run();
+    stPerception.stMarker = {true, 2, 5.0, 0.0, false, {}, 0.79, 2, 0.0};
+    stScan.Run();
+    EXPECT_TRUE(stDispatch.vInternal.empty());
+
+    // Non-finite heading must not poison accumulated yaw or prevent later 360 completion.
+    stPose.stSnapshot.stPose = geoops::RoverPose(geoops::GPSCoordinate(37.95, -91.77), std::numeric_limits<double>::quiet_NaN());
+    stScan.Run();
+    EXPECT_TRUE(stDispatch.vInternal.empty());
+
+    // CB-9: allows 2 scan->approach cycles and falls through on the 3rd.
+    stRetries.nScanCycles = 1;
+    EXPECT_EQ(stScan.TriggerEvent(Event::eMarkerSeen), States::eApproachingMarker);
+    EXPECT_EQ(stScan.TriggerEvent(Event::eMarkerSeen), States::eVerifyingPosition);
 }

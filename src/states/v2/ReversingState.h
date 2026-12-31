@@ -25,7 +25,8 @@ namespace statemachine::v2
                            IEventDispatcher& rDispatcher,
                            double dTargetDistanceM = constants::REVERSE_DISTANCE_ROUTE_M,
                            bool bOwnedByStuck      = false,
-                           States eParentState     = States::eNavigating);
+                           States eParentState     = States::eNavigating,
+                           ISafetyService* pSafety = nullptr);
 
             void Enter() override;
             void Pause() override;
@@ -49,12 +50,17 @@ namespace statemachine::v2
             IPathExecutor& m_rPathExecutor;
             IClock& m_rClock;
             IEventDispatcher& m_rDispatcher;
+            ISafetyService* m_pSafety;
 
             double m_dTargetDistanceM;
             bool m_bOwnedByStuck;
             States m_eParentState;
 
             geoops::RoverPose m_stStartPose;
+            bool m_bHasStartPose        = false;
+            bool m_bObstacleCommitted   = false;
+            bool m_bGpsWaitActive       = false;
+            double m_dGpsWaitStartS     = 0.0;
             double m_dTargetHeadingDeg  = 0.0;
             double m_dLastProgressDistM = 0.0;
             double m_dLastProgressTimeS = 0.0;

@@ -37,9 +37,11 @@ namespace statemachine::v2
                            IEventDispatcher& rDispatcher,
                            bool bAstronautContext,
                            int nLocationEpisodeCount,
-                           States eParentState) :
+                           States eParentState,
+                           ISafetyService* pSafety) :
         StateBase(States::eStuck), m_rPose(rPose), m_rDrive(rDrive), m_rWaypoints(rWaypoints), m_rPathExecutor(rPathExecutor), m_rClock(rClock),
-        m_rDispatcher(rDispatcher), m_bAstronautContext(bAstronautContext), m_nLocationEpisodeCount(nLocationEpisodeCount), m_eParentState(eParentState)
+        m_rDispatcher(rDispatcher), m_pSafety(pSafety), m_bAstronautContext(bAstronautContext), m_nLocationEpisodeCount(nLocationEpisodeCount),
+        m_eParentState(eParentState)
     {}
 
     StuckState::AttemptType StuckState::NextAttempt(AttemptType eCur) const
@@ -55,11 +57,11 @@ namespace statemachine::v2
     void StuckState::Enter()
     {
         m_rDrive.Stop();
-        m_stOriginalPose      = m_rPose.GetPose().stPose;
-        m_dOriginalHeadingDeg = m_stOriginalPose.GetCompassHeading();
-        m_dAlignStartS        = m_rClock.NowSeconds();
-        m_dAlignElapsedS      = 0.0;
-        m_bWaitingForReverse  = false;
+        m_bHasOriginalPose   = false;
+        m_bObstacleCommitted = false;
+        m_dAlignStartS       = m_rClock.NowSeconds();
+        m_dAlignElapsedS     = 0.0;
+        m_bWaitingForReverse = false;
 
         if (m_nLocationEpisodeCount <= 0)
         {
@@ -78,10 +80,20 @@ namespace statemachine::v2
             m_eAttemptType = AttemptType::eExhausted;
         }
 
-        if (!m_bAstronautContext)
+        const auto stPose  = m_rPose.GetPose();
+        const auto stCoord = stPose.stPose.GetGPSCoordinate();
+        const double dHead = stPose.stPose.GetCompassHeading();
+        if (stPose.bGpsHealthy && std::isfinite(stCoord.dLatitude) && std::isfinite(stCoord.dLongitude) && std::isfinite(dHead))
         {
-            const auto stObsCoord = stuck_state_detail::ProjectAhead(m_stOriginalPose, m_dOriginalHeadingDeg, constants::STUCK_OBSTACLE_DISTANCE_M);
-            m_rWaypoints.AddObstacle(geoops::Waypoint(stObsCoord, geoops::WaypointType::eObstacleWaypoint, constants::STUCK_OBSTACLE_RADIUS_M));
+            m_stOriginalPose      = stPose.stPose;
+            m_dOriginalHeadingDeg = dHead;
+            m_bHasOriginalPose    = true;
+            if (!m_bAstronautContext && m_eParentState == States::eNavigating)
+            {
+                const auto stObsCoord = stuck_state_detail::ProjectAhead(m_stOriginalPose, m_dOriginalHeadingDeg, constants::STUCK_OBSTACLE_DISTANCE_M);
+                m_rWaypoints.AddObstacle(geoops::Waypoint(stObsCoord, geoops::WaypointType::eObstacleWaypoint, constants::STUCK_OBSTACLE_RADIUS_M));
+                m_bObstacleCommitted = true;
+            }
         }
     }
 
@@ -96,10 +108,10 @@ namespace statemachine::v2
     {
         m_bWaitingForReverse = false;
         const auto stPose    = m_rPose.GetPose();
-        if (stPose.bGpsHealthy)
+        if (m_bHasOriginalPose && stPose.bGpsHealthy)
         {
             const double dMovedM = geoops::CalculateGeoMeasurement(m_stOriginalPose.GetGPSCoordinate(), stPose.stPose.GetGPSCoordinate()).dDistanceMeters;
-            if (dMovedM > constants::STUCK_SAME_POINT_PROXIMITY)
+            if (std::isfinite(dMovedM) && dMovedM > constants::STUCK_SAME_POINT_PROXIMITY)
             {
                 m_rDispatcher.EnqueueEvent(Event::eUnstuck);
                 return;
@@ -116,10 +128,30 @@ namespace statemachine::v2
     void StuckState::Run()
     {
         const auto stPose = m_rPose.GetPose();
-        if (stPose.bGpsHealthy)
+        if (m_pSafety != nullptr && m_pSafety->IsTiltLimitExceeded(stPose))
         {
-            const double dMovedM = geoops::CalculateGeoMeasurement(m_stOriginalPose.GetGPSCoordinate(), stPose.stPose.GetGPSCoordinate()).dDistanceMeters;
-            if (dMovedM > constants::STUCK_SAME_POINT_PROXIMITY)
+            m_rDrive.Stop();
+            m_rDispatcher.EnqueueEvent(Event::eTiltLimitExceeded);
+            return;
+        }
+        const auto stCoord = stPose.stPose.GetGPSCoordinate();
+        const double dHead = stPose.stPose.GetCompassHeading();
+        if (!m_bHasOriginalPose && stPose.bGpsHealthy && std::isfinite(stCoord.dLatitude) && std::isfinite(stCoord.dLongitude) && std::isfinite(dHead))
+        {
+            m_stOriginalPose      = stPose.stPose;
+            m_dOriginalHeadingDeg = dHead;
+            m_bHasOriginalPose    = true;
+            if (!m_bObstacleCommitted && !m_bAstronautContext && m_eParentState == States::eNavigating)
+            {
+                const auto stObsCoord = stuck_state_detail::ProjectAhead(m_stOriginalPose, m_dOriginalHeadingDeg, constants::STUCK_OBSTACLE_DISTANCE_M);
+                m_rWaypoints.AddObstacle(geoops::Waypoint(stObsCoord, geoops::WaypointType::eObstacleWaypoint, constants::STUCK_OBSTACLE_RADIUS_M));
+                m_bObstacleCommitted = true;
+            }
+        }
+        if (m_bHasOriginalPose && stPose.bGpsHealthy)
+        {
+            const double dMovedM = geoops::CalculateGeoMeasurement(m_stOriginalPose.GetGPSCoordinate(), stCoord).dDistanceMeters;
+            if (std::isfinite(dMovedM) && dMovedM > constants::STUCK_SAME_POINT_PROXIMITY)
             {
                 m_rDrive.Stop();
                 m_rDispatcher.EnqueueEvent(Event::eUnstuck);
@@ -135,6 +167,7 @@ namespace statemachine::v2
         if (m_eAttemptType == AttemptType::eReverseStraight)
         {
             m_eAttemptType       = NextAttempt(m_eAttemptType);
+            m_dAlignElapsedS     = 0.0;
             m_bWaitingForReverse = true;
             m_rDispatcher.EnqueueEvent(Event::eReverse);
             return;
@@ -142,10 +175,14 @@ namespace statemachine::v2
 
         if (m_eAttemptType == AttemptType::eReverseTurnPos65 || m_eAttemptType == AttemptType::eReverseTurnNeg65)
         {
+            if (!std::isfinite(m_dOriginalHeadingDeg) || (stPose.bYawFeedbackHealthy && !std::isfinite(dHead)))
+            {
+                m_rDrive.Stop();
+                return;
+            }
             const double dOffsetDeg = (m_eAttemptType == AttemptType::eReverseTurnPos65) ? 65.0 : -65.0;
             const double dTargetDeg = numops::InputAngleModulus(m_dOriginalHeadingDeg + dOffsetDeg, 0.0, 360.0);
-            const double dCurDeg    = stPose.stPose.GetCompassHeading();
-            const double dErrDeg    = numops::AngularDifference(dCurDeg, dTargetDeg);
+            const double dErrDeg    = stPose.bYawFeedbackHealthy ? numops::AngularDifference(dHead, dTargetDeg) : 0.0;
             const double dNowS      = m_rClock.NowSeconds();
             m_dAlignElapsedS += std::max(0.0, dNowS - m_dAlignStartS);
             m_dAlignStartS             = dNowS;
@@ -156,6 +193,7 @@ namespace statemachine::v2
             {
                 m_rDrive.Stop();
                 m_eAttemptType       = NextAttempt(m_eAttemptType);
+                m_dAlignElapsedS     = 0.0;
                 m_bWaitingForReverse = true;
                 m_rDispatcher.EnqueueEvent(Event::eReverse);
                 return;
@@ -179,7 +217,7 @@ namespace statemachine::v2
         {
             case Event::eReverse: return States::eReversing;
             case Event::eUnstuck:
-                if (!m_bAstronautContext)
+                if (!m_bAstronautContext && m_eParentState == States::eNavigating)
                 {
                     m_rPathExecutor.ReplanAroundObstacles();
                 }

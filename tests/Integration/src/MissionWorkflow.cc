@@ -84,12 +84,16 @@ TEST_F(MissionWorkflowTest, TagLegScanTimeoutFallsBackToVerifyPositionAndAccepts
     stH.Engine().EnqueueExternalEvent(Event::eStart);
     ASSERT_TRUE(stH.RunUntil([&]() { return stH.Engine().GetCurrentState() == States::eScanningForMarker; }, 5));
 
+    // Offset ~1.8 m north (> 0.95 m strict radius, <= 2.5 m partial GPS tolerance) before verifying position.
+    stH.SetPose(37.950016, -91.7700, 0.0);
+
     // ScanningForMarkerState times out directly to eVerifyingPosition on cycle 0.
     stH.Tick(constants::SCANNING_MARKER_TIMEOUT_S + 0.1);
     stH.Tick(0.1);
     ASSERT_EQ(stH.Engine().GetCurrentState(), States::eVerifyingPosition);
 
     // Partial GPS (non-RTK) within 2.5 m accepts, flashes green, pops waypoint, and returns to eIdle.
+    ASSERT_TRUE(stH.RunUntil([&]() { return stH.stLighting.eLastLighting == MultimediaBoard::MultimediaBoardLightingState::eReachedGoal; }, 50, 0.1));
     ASSERT_TRUE(stH.RunUntil([&]() { return stH.Engine().GetCurrentState() == States::eIdle; }, 100, 0.1));
     EXPECT_EQ(stH.stWaypoints.GetWaypointCount(), 0u);
 }

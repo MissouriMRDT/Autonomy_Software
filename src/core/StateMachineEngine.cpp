@@ -95,17 +95,26 @@ namespace statemachine::v2
 
     void StateMachineEngine::EnqueueExternalEvent(Event eEvent)
     {
-        std::lock_guard<std::mutex> lkGuard(m_muQueue);
-        if (eEvent == Event::eAbort)
+        bool bStopDrive = false;
         {
-            m_bAbortPending  = true;
-            m_bPendingResume = false;
-            m_qExternal.erase(std::remove(m_qExternal.begin(), m_qExternal.end(), Event::eStart), m_qExternal.end());
-            m_qExternal.push_front(eEvent);
+            std::lock_guard<std::mutex> lkGuard(m_muQueue);
+            if (eEvent == Event::eAbort)
+            {
+                m_bAbortPending  = true;
+                m_bPendingResume = false;
+                m_rDrive.SetAbortLatched(true);
+                m_qExternal.erase(std::remove(m_qExternal.begin(), m_qExternal.end(), Event::eStart), m_qExternal.end());
+                m_qExternal.push_front(eEvent);
+                bStopDrive = true;
+            }
+            else
+            {
+                m_qExternal.push_back(eEvent);
+            }
         }
-        else
+        if (bStopDrive)
         {
-            m_qExternal.push_back(eEvent);
+            m_rDrive.Stop();
         }
     }
 
@@ -125,12 +134,12 @@ namespace statemachine::v2
     void StateMachineEngine::RequestClearWaypoints()
     {
         // Only honor CLEARWAYPOINTS while parked in eIdle (never let a mid-drive request linger and wipe a later abort).
+        std::lock_guard<std::mutex> lkGuard(m_muQueue);
         if (GetCurrentState() != States::eIdle)
         {
             LOG_WARNING(logging::g_qSharedLogger, "StateMachineEngine: CLEARWAYPOINTS ignored while not in eIdle.");
             return;
         }
-        std::lock_guard<std::mutex> lkGuard(m_muQueue);
         m_bClearWaypointsPending = true;
         m_bPendingResume         = false;
     }
@@ -139,14 +148,14 @@ namespace statemachine::v2
     {
         MaybeResetLegRetriesForGoalChange();
 
-        // Drain external events first (eAbort always takes priority).
+        // Drain external events first (eAbort always takes priority and bypasses the per-tick cap).
         int nProcessed = 0;
-        while (nProcessed < MAX_EVENTS_PER_TICK)
+        while (true)
         {
             std::optional<Event> optExt;
             {
                 std::lock_guard<std::mutex> lkGuard(m_muQueue);
-                if (!m_qExternal.empty())
+                if (!m_qExternal.empty() && (nProcessed < MAX_EVENTS_PER_TICK || m_qExternal.front() == Event::eAbort))
                 {
                     optExt = m_qExternal.front();
                     m_qExternal.pop_front();
@@ -169,8 +178,8 @@ namespace statemachine::v2
             TryResumeFromStack();
         }
 
-        // Handle Non-LOS backoff retry hold (never block in PlanToGoal if abort is pending).
-        if (m_bNonLosHoldActive && !m_bAbortPending.load() && m_rClock.NowSeconds() >= m_dNonLosRetryReadyS)
+        // Handle Non-LOS backoff retry hold only while active with an empty stack (never block in PlanToGoal if abort is pending).
+        if (m_bNonLosHoldActive && !m_bAbortPending.load() && GetCurrentState() != States::eIdle && m_vStack.empty() && m_rClock.NowSeconds() >= m_dNonLosRetryReadyS)
         {
             m_bNonLosHoldActive = false;
             if (const auto optGoal = m_rWaypoints.PeekNextWaypoint(); optGoal.has_value())
@@ -216,18 +225,18 @@ namespace statemachine::v2
             m_pCurrentState->Run();
         }
 
-        // Drain newly emitted internal/external events up to cap.
-        while (nProcessed < MAX_EVENTS_PER_TICK)
+        // Drain newly emitted internal/external events up to cap (eAbort always bypasses the cap).
+        while (true)
         {
             std::optional<Event> optNext;
             {
                 std::lock_guard<std::mutex> lkGuard(m_muQueue);
-                if (!m_qExternal.empty())
+                if (!m_qExternal.empty() && (nProcessed < MAX_EVENTS_PER_TICK || m_qExternal.front() == Event::eAbort))
                 {
                     optNext = m_qExternal.front();
                     m_qExternal.pop_front();
                 }
-                else if (!m_qInternal.empty())
+                else if (nProcessed < MAX_EVENTS_PER_TICK && !m_qInternal.empty())
                 {
                     TaggedEvent stTagged = m_qInternal.front();
                     m_qInternal.pop_front();
@@ -276,6 +285,7 @@ namespace statemachine::v2
         // Resume paused mission stack on eStart from eIdle.
         if (eEvent == Event::eStart && eCurrent == States::eIdle && !m_vStack.empty())
         {
+            const bool bAutoheadStowed = m_rAutohead.IsStowed();
             {
                 std::lock_guard<std::mutex> lkGuard(m_muQueue);
                 const bool bAbortQueued = std::find(m_qExternal.begin(), m_qExternal.end(), Event::eAbort) != m_qExternal.end();
@@ -284,10 +294,13 @@ namespace statemachine::v2
                     return;
                 }
                 m_bAbortPending = false;
+                if (!bAutoheadStowed)
+                {
+                    m_bPendingResume = true;
+                }
             }
-            if (!m_rAutohead.IsStowed())
+            if (!bAutoheadStowed)
             {
-                m_bPendingResume = true;
                 m_rAutohead.StartSafeStow();
                 LOG_NOTICE(logging::g_qSharedLogger, "StateMachineEngine: eStart queued as pending resume; requesting safe stow.");
                 return;
@@ -314,8 +327,15 @@ namespace statemachine::v2
 
         if (eEvent == Event::eTiltLimitExceeded)
         {
-            if (eCurrent == States::eIdle || eCurrent == States::eReversing)
+            if (eCurrent == States::eIdle)
             {
+                return;
+            }
+            if (eCurrent == States::eReversing)
+            {
+                m_rDrive.Stop();
+                LOG_ERROR(logging::g_qSharedLogger, "StateMachineEngine: tilt limit exceeded during blind eReversing; latching safe halt.");
+                HandleAbort();
                 return;
             }
             m_rDrive.Stop();
@@ -472,9 +492,16 @@ namespace statemachine::v2
 
     void StateMachineEngine::HandleRestart()
     {
-        m_bPendingResume         = false;
-        m_bNonLosHoldActive      = false;
-        m_bAbortPending          = false;
+        m_bPendingResume    = false;
+        m_bNonLosHoldActive = false;
+        {
+            std::lock_guard<std::mutex> lkGuard(m_muQueue);
+            const bool bAbortQueued = std::find(m_qExternal.begin(), m_qExternal.end(), Event::eAbort) != m_qExternal.end();
+            if (!bAbortQueued)
+            {
+                m_bAbortPending = false;
+            }
+        }
         m_bClearWaypointsPending = false;
         // Keep abort latch set on eIdle entry (cleared only on eStart entering/resuming a driving state).
         m_rDrive.SetAbortLatched(true);
@@ -512,6 +539,7 @@ namespace statemachine::v2
         }
         if (GetCurrentState() != States::eIdle)
         {
+            m_bClearWaypointsPending = false;
             return;
         }
         m_bClearWaypointsPending = false;
@@ -571,9 +599,10 @@ namespace statemachine::v2
             return false;
         }
 
+        bool bReplanFailed = false;
         if (m_rWaypoints.GetObstacleRevision() != stTop.ullObstacleRev && stTop.pState != nullptr && stTop.pState->GetState() == States::eNavigating)
         {
-            m_rPathExecutor.ReplanAroundObstacles();
+            bReplanFailed = !m_rPathExecutor.ReplanAroundObstacles();
         }
 
         if (m_pCurrentState != nullptr)
@@ -583,6 +612,17 @@ namespace statemachine::v2
         m_vStack.pop_back();
         m_pCurrentState = stTop.pState;
         ++m_ullStateEpoch;
+        if (bReplanFailed)
+        {
+            if (m_pCurrentState != nullptr)
+            {
+                m_pCurrentState->Resume();
+                m_rLighting.PublishState(m_pCurrentState->GetState());
+            }
+            SyncPublishedAtomics();
+            HandleNonLosFailure(Event::ePlanFailed);
+            return true;
+        }
         if (m_pCurrentState != nullptr)
         {
             m_pCurrentState->Resume();
@@ -711,6 +751,7 @@ namespace statemachine::v2
 
     void StateMachineEngine::TransitionForward(States eNextState)
     {
+        m_bNonLosHoldActive = false;
         if (m_pCurrentState != nullptr)
         {
             m_pCurrentState->Exit();
@@ -733,6 +774,7 @@ namespace statemachine::v2
     void StateMachineEngine::TransitionPush(States eNextState, Event eFault)
     {
         (void) eFault;
+        m_bNonLosHoldActive         = false;
         const States eParentState   = (m_pCurrentState != nullptr) ? m_pCurrentState->GetState() : States::eNavigating;
         const bool bOwnedByStuck    = (eParentState == States::eStuck);
         const States eContextParent = IsAstronautContextActive() ? States::eAstronautAssistance : eParentState;
@@ -751,6 +793,7 @@ namespace statemachine::v2
 
     void StateMachineEngine::TransitionReplace(States eNextState)
     {
+        m_bNonLosHoldActive = false;
         if (m_pCurrentState != nullptr)
         {
             m_pCurrentState->Exit();
@@ -778,14 +821,16 @@ namespace statemachine::v2
     void StateMachineEngine::TransitionPop(Event eEvent)
     {
         (void) eEvent;
+        m_bNonLosHoldActive = false;
         if (m_pCurrentState != nullptr)
         {
             m_pCurrentState->Exit();
         }
         const SuspendedState stTop = m_vStack.back();
         m_vStack.pop_back();
-        m_pCurrentState = stTop.pState;
+        m_pCurrentState    = stTop.pState;
 
+        bool bReplanFailed = false;
         if (m_rWaypoints.GetActiveGoalKey() != stTop.optGoalKey && stTop.pState != nullptr && stTop.pState->GetState() != States::eStuck)
         {
             m_stLegRetries.Reset();
@@ -793,10 +838,21 @@ namespace statemachine::v2
         }
         else if (m_rWaypoints.GetObstacleRevision() != stTop.ullObstacleRev && m_pCurrentState != nullptr && m_pCurrentState->GetState() == States::eNavigating)
         {
-            m_rPathExecutor.ReplanAroundObstacles();
+            bReplanFailed = !m_rPathExecutor.ReplanAroundObstacles();
         }
 
         ++m_ullStateEpoch;
+        if (bReplanFailed)
+        {
+            if (m_pCurrentState != nullptr)
+            {
+                m_pCurrentState->Resume();
+                m_rLighting.PublishState(m_pCurrentState->GetState());
+            }
+            SyncPublishedAtomics();
+            HandleNonLosFailure(Event::ePlanFailed);
+            return;
+        }
         if (m_pCurrentState != nullptr)
         {
             m_pCurrentState->Resume();
@@ -819,7 +875,12 @@ namespace statemachine::v2
 
     void StateMachineEngine::UpdateStuckEpisode()
     {
-        const auto stPose   = m_rPose.GetPose().stPose.GetGPSCoordinate();
+        const auto stSnap = m_rPose.GetPose();
+        if (!stSnap.bGpsHealthy)
+        {
+            return;
+        }
+        const auto stPose   = stSnap.stPose.GetGPSCoordinate();
         const double dNowS  = m_rClock.NowSeconds();
         const double dDistM = (m_stStuckEpisode.dLastTimeS >= 0.0) ? geoops::CalculateGeoMeasurement(m_stStuckEpisode.stLastPose, stPose).dDistanceMeters : 1e9;
         const double dAgeS  = (m_stStuckEpisode.dLastTimeS >= 0.0) ? (dNowS - m_stStuckEpisode.dLastTimeS) : 1e9;
@@ -898,15 +959,20 @@ namespace statemachine::v2
             return false;
         }
 
+        // Refuse injection while an abort is pending or queued so it cannot bypass the abort latch.
+        if (!TryUnlatchDrive())
+        {
+            LOG_WARNING(logging::g_qSharedLogger, "StateMachineEngine: InjectState rejected (abort pending or queued).");
+            return false;
+        }
+
         m_bPendingResume    = false;
         m_bNonLosHoldActive = false;
-        m_bAbortPending     = false;
         ClearStack();
         m_stLegRetries.Reset();
         m_dNonLosBestDistM = -1.0;
         m_stStuckEpisode   = {};
         m_optLastGoalKey   = m_rWaypoints.GetActiveGoalKey();
-        m_rDrive.SetAbortLatched(false);
         TransitionForward(eTarget);
         return true;
     }
@@ -917,8 +983,16 @@ namespace statemachine::v2
         {
             return false;
         }
-        if (GetCurrentState() != States::eAstronautAssistance && !InjectState(States::eAstronautAssistance))
+        if (GetCurrentState() != States::eAstronautAssistance)
         {
+            if (!InjectState(States::eAstronautAssistance))
+            {
+                return false;
+            }
+        }
+        else if (!TryUnlatchDrive())
+        {
+            LOG_WARNING(logging::g_qSharedLogger, "StateMachineEngine: InjectAstronautSubState rejected (abort pending or queued).");
             return false;
         }
         auto* pInjectable = dynamic_cast<IAstronautSubStateInjectable*>(m_pCurrentState.get());

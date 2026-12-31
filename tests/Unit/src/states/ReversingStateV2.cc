@@ -75,3 +75,34 @@ TEST_F(ReversingStateV2Test, StallEmitsReverseFailedWhenOwnedByStuckAndNoStaticL
     stRev2.Run();
     EXPECT_TRUE(stDispatch.vInternal.empty());
 }
+
+TEST_F(ReversingStateV2Test, UnhealthyGpsTimesOutSkipsBadObstacleAndTiltEmitsEvent)
+{
+    FakePoseService stPose;
+    FakeDriveService stDrive;
+    FakeWaypointService stWaypoints;
+    FakePathExecutor stExec;
+    FakeSafetyService stSafety;
+    FakeClock stClock;
+    FakeEventDispatcher stDispatch;
+
+    stPose.stSnapshot.bGpsHealthy = false;
+    ReversingState stRev(stPose, stDrive, stWaypoints, stExec, stClock, stDispatch, 2.0, false, States::eNavigating, &stSafety);
+    stRev.Enter();
+    EXPECT_TRUE(stWaypoints.vLegObstacles.empty());
+
+    // Tilt during blind reverse emits eTiltLimitExceeded.
+    stSafety.bTiltExceeded = true;
+    stRev.Run();
+    ASSERT_FALSE(stDispatch.vInternal.empty());
+    EXPECT_EQ(stDispatch.vInternal.back(), Event::eTiltLimitExceeded);
+
+    // Sustained unhealthy GPS times out cleanly instead of hanging.
+    stSafety.bTiltExceeded = false;
+    stDispatch.vInternal.clear();
+    stRev.Run();
+    stClock.Advance(constants::GPS_WAIT_TIMEOUT_S);
+    stRev.Run();
+    ASSERT_FALSE(stDispatch.vInternal.empty());
+    EXPECT_EQ(stDispatch.vInternal.back(), Event::eStuck);
+}

@@ -11,6 +11,7 @@
 
 /// \cond
 #include <gtest/gtest.h>
+#include <limits>
 
 /// \endcond
 
@@ -34,7 +35,8 @@ TEST_F(StuckStateV2Test, RouteContextAddsObstacleAndAstronautContextSkipsIt)
     FakeClock stClock;
     FakeEventDispatcher stDispatch;
 
-    stPose.stSnapshot.stPose = geoops::RoverPose(geoops::GPSCoordinate(37.95, -91.77), 0.0);
+    stPose.stSnapshot.bGpsHealthy = true;
+    stPose.stSnapshot.stPose      = geoops::RoverPose(geoops::GPSCoordinate(37.95, -91.77), 0.0);
 
     StuckState stRoute(stPose, stDrive, stWaypoints, stExec, stClock, stDispatch, false, 0, States::eNavigating);
     stRoute.Enter();
@@ -82,4 +84,49 @@ TEST_F(StuckStateV2Test, ExhaustedAndNegativeAngleErrorAndOpenLoopTimeout)
     stExhaust.Enter();
     stExhaust.Run();
     EXPECT_EQ(stDispatch.vInternal.back(), Event::eRecoveryExhausted);
+}
+
+TEST_F(StuckStateV2Test, TiltEstopAlignTimerResetNanHeadingAndApproachingMarkerGuard)
+{
+    FakePoseService stPose;
+    FakeDriveService stDrive;
+    FakeWaypointService stWaypoints;
+    FakePathExecutor stExec;
+    FakeSafetyService stSafety;
+    FakeClock stClock;
+    FakeEventDispatcher stDispatch;
+
+    stPose.stSnapshot.bGpsHealthy         = true;
+    stPose.stSnapshot.bYawFeedbackHealthy = true;
+    stPose.stSnapshot.stPose              = geoops::RoverPose(geoops::GPSCoordinate(37.95, -91.77), 0.0);
+
+    // eApproachingMarker parent must not add obstacle or call ReplanAroundObstacles.
+    StuckState stApproachStuck(stPose, stDrive, stWaypoints, stExec, stClock, stDispatch, false, 1, States::eApproachingMarker, &stSafety);
+    stApproachStuck.Enter();
+    EXPECT_TRUE(stWaypoints.vLegObstacles.empty());
+    EXPECT_EQ(stApproachStuck.TriggerEvent(Event::eUnstuck), States::eApproachingMarker);
+    EXPECT_EQ(stExec.nReplanCount, 0);
+
+    // +65 deg timeout must reset m_dAlignElapsedS before -65 deg runs.
+    stClock.Advance(constants::STUCK_ALIGN_TIMEOUT_S + 0.1);
+    stApproachStuck.Run();
+    ASSERT_FALSE(stDispatch.vInternal.empty());
+    EXPECT_EQ(stDispatch.vInternal.back(), Event::eReverse);
+    stApproachStuck.Resume();
+    stDispatch.vInternal.clear();
+    stClock.Advance(1.0);
+    stApproachStuck.Run();
+    EXPECT_TRUE(stDispatch.vInternal.empty());
+
+    // NaN heading must stop instead of commanding a blind spin.
+    const int nTwistBefore   = stDrive.nDriveTwistCount;
+    stPose.stSnapshot.stPose = geoops::RoverPose(geoops::GPSCoordinate(37.95, -91.77), std::numeric_limits<double>::quiet_NaN());
+    stApproachStuck.Run();
+    EXPECT_EQ(stDrive.nDriveTwistCount, nTwistBefore);
+
+    // CB-8 state half: tilt emits eTiltLimitExceeded inside StuckState::Run().
+    stSafety.bTiltExceeded = true;
+    stApproachStuck.Run();
+    ASSERT_FALSE(stDispatch.vInternal.empty());
+    EXPECT_EQ(stDispatch.vInternal.back(), Event::eTiltLimitExceeded);
 }

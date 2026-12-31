@@ -89,9 +89,8 @@ TEST_F(StateMachineAdaptersTest, SelectBestMarkerHandlesOpenCVConfidenceFilterin
     stOpenCvTag.eDetectionMethod      = tagdetectutils::TagDetectionMethod::eOpenCV;
     vTags.push_back(stOpenCvTag);
 
-    const auto stDet = PerceptionServiceAdapter::SelectBestMarker(vTags, 3, true, 42);
+    const auto stDet = PerceptionServiceAdapter::SelectBestMarker(vTags, 3, 42);
     EXPECT_TRUE(stDet.bDetected);
-    EXPECT_TRUE(stDet.bFromRearCam);
     EXPECT_EQ(stDet.nTagId, 3);
     EXPECT_DOUBLE_EQ(stDet.dCameraDistanceM, 2.5);
     EXPECT_DOUBLE_EQ(stDet.dYawOffsetDeg, -12.0);
@@ -99,11 +98,36 @@ TEST_F(StateMachineAdaptersTest, SelectBestMarkerHandlesOpenCVConfidenceFilterin
     EXPECT_EQ(stDet.ullFrameSeq, 42u);
 
     // Wildcard (-1) selects nearest valid tag (ID 9 at 1.0 m).
-    const auto stNearest = PerceptionServiceAdapter::SelectBestMarker(vTags, -1, false, 43);
+    const auto stNearest = PerceptionServiceAdapter::SelectBestMarker(vTags, -1, 43);
     EXPECT_TRUE(stNearest.bDetected);
     EXPECT_EQ(stNearest.nTagId, 9);
     EXPECT_EQ(stNearest.ullFrameSeq, 43u);
 
     EXPECT_EQ(PerceptionServiceAdapter::SanitizeOverlayTag("../escape/tag_1"), "escapetag_1");
     EXPECT_EQ(PerceptionServiceAdapter::SanitizeOverlayTag("///"), "snapshot");
+}
+
+TEST_F(StateMachineAdaptersTest, RejectsNonFiniteMarkerFieldsAndAstronautGps)
+{
+    tagdetectutils::ArucoTag stBadYaw;
+    stBadYaw.nID                   = 1;
+    stBadYaw.dStraightLineDistance = 2.0;
+    stBadYaw.dYawAngle             = std::numeric_limits<double>::quiet_NaN();
+    stBadYaw.eDetectionMethod      = tagdetectutils::TagDetectionMethod::eOpenCV;
+    EXPECT_FALSE(PerceptionServiceAdapter::SelectBestMarker({stBadYaw}, 1, 1).bDetected);
+
+    tagdetectutils::ArucoTag stNanPose;
+    stNanPose.nID                   = 2;
+    stNanPose.dStraightLineDistance = 2.0;
+    stNanPose.dYawAngle             = 5.0;
+    stNanPose.eDetectionMethod      = tagdetectutils::TagDetectionMethod::eOpenCV;
+    stNanPose.stGeolocatedPosition =
+        geoops::Waypoint(geoops::GPSCoordinate(std::numeric_limits<double>::quiet_NaN(), -91.77, 0.0), geoops::WaypointType::eTagWaypoint, 1.0);
+    const auto stDet = PerceptionServiceAdapter::SelectBestMarker({stNanPose}, 2, 2);
+    EXPECT_TRUE(stDet.bDetected);
+    EXPECT_FALSE(stDet.bHasGeolocatedPose);
+
+    AstronautCommsAdapter stComms(nullptr);
+    stComms.UpdateAstronautGPS(geoops::GPSCoordinate(std::numeric_limits<double>::quiet_NaN(), -91.77, 0.0));
+    EXPECT_FALSE(stComms.GetAstronautGPS().has_value());
 }

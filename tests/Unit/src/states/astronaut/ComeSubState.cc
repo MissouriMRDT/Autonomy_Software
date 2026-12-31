@@ -11,6 +11,7 @@
 
 /// \cond
 #include <gtest/gtest.h>
+#include <limits>
 
 /// \endcond
 
@@ -157,4 +158,62 @@ TEST_F(ComeSubStateTest, DroppedPickDuringComeTriggersAutonomousRealignWhenNotIn
     EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_AligningPick);
     EXPECT_FALSE(stCtrl.IsPickSecured());
     EXPECT_FALSE(stAutohead.bGripperClosed);
+}
+
+TEST_F(ComeSubStateTest, ObstacleArrivalTiltEpochNanGuardsAndGlareReset)
+{
+    FakeDriveService stDrive;
+    FakePoseService stPose;
+    FakePerceptionService stPerception;
+    FakeSafetyService stSafety;
+    FakeAutoheadService stAutohead;
+    FakeAstronautCommsService stComms;
+    FakeLightingService stLighting;
+    FakePathExecutor stExec;
+    FakeClock stClock;
+    FakeEventDispatcher stDispatch;
+
+    stPose.stSnapshot.stPose      = geoops::RoverPose(geoops::GPSCoordinate(37.9500, -91.7700), 0.0);
+    stPose.stSnapshot.bGpsHealthy = true;
+    stComms.optAstronautGps       = geoops::GPSCoordinate(37.95002, -91.7700);    // ~2.2 m inside blind stop.
+
+    AstronautMissionController stCtrl(stDrive, stPose, stPerception, stSafety, stAutohead, stComms, stLighting, stExec, stClock, stDispatch);
+    stCtrl.Reset();
+    ASSERT_TRUE(stCtrl.JumpToSubState(static_cast<uint8_t>(AstronautSubState::Sub_Coming)));
+
+    // Tilt uses epoch-tagged vInternal, not vExternal.
+    stSafety.bTiltExceeded = true;
+    stCtrl.Tick();
+    EXPECT_TRUE(stDispatch.vExternal.empty());
+    ASSERT_EQ(stDispatch.vInternal.size(), 1u);
+    EXPECT_EQ(stDispatch.vInternal[0], Event::eTiltLimitExceeded);
+    stSafety.bTiltExceeded = false;
+
+    // Glare FAULT clears when leaving <= 4.0 m blind zone without visual lock.
+    stPerception.stPerson.bDetected = false;
+    stClock.Advance(constants::SCANNING_MARKER_TIMEOUT_S + 0.1);
+    stCtrl.Tick();
+    ASSERT_EQ(stLighting.unLastStatusFlag, static_cast<uint8_t>(AstronautStatusFlag::FAULT));
+
+    stComms.optAstronautGps = geoops::GPSCoordinate(37.9503, -91.7700);    // ~33 m away.
+    stClock.Advance(0.2);
+    stCtrl.Tick();
+    EXPECT_EQ(stLighting.unLastStatusFlag, static_cast<uint8_t>(AstronautStatusFlag::EXECUTING));
+
+    // NaN visual yaw stops cleanly without calling DriveHeading.
+    const int nHeadingsBefore           = stDrive.nDriveHeadingCount;
+    stPerception.stPerson.bDetected     = true;
+    stPerception.stPerson.dDistanceM    = 5.0;
+    stPerception.stPerson.dYawOffsetDeg = std::numeric_limits<double>::quiet_NaN();
+    stClock.Advance(0.2);
+    stCtrl.Tick();
+    EXPECT_EQ(stDrive.nDriveHeadingCount, nHeadingsBefore);
+
+    // Visual arrival inside <= 2.5 m succeeds even when IsObstacleBlocked() is true.
+    stSafety.bObstacleBlocked           = true;
+    stPerception.stPerson.dDistanceM    = 1.7;
+    stPerception.stPerson.dYawOffsetDeg = 0.0;
+    stClock.Advance(0.2);
+    stCtrl.Tick();
+    EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_AwaitingGive);
 }

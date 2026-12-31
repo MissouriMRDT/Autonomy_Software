@@ -8,6 +8,12 @@
 #include "NavigatingState.h"
 #include "../../AutonomyLogging.h"
 
+/// \cond
+#include <cmath>
+#include <limits>
+
+/// \endcond
+
 namespace statemachine::v2
 {
     NavigatingState::NavigatingState(IPathExecutor& rPathExecutor,
@@ -58,10 +64,16 @@ namespace statemachine::v2
         const auto optWp = m_rWaypoints.PeekNextWaypoint();
         if (!optWp.has_value())
         {
+            m_rDrive.Stop();
             m_rDispatcher.EnqueueEvent(Event::eNoWaypoint);
             return;
         }
-        const double dDistM = geoops::CalculateGeoMeasurement(m_rPose.GetPose().stPose.GetGPSCoordinate(), optWp->GetGPSCoordinate()).dDistanceMeters;
+        const auto stPose = m_rPose.GetPose();
+        double dDistM     = std::numeric_limits<double>::infinity();
+        if (stPose.bGpsHealthy)
+        {
+            dDistM = geoops::CalculateGeoMeasurement(stPose.stPose.GetGPSCoordinate(), optWp->GetGPSCoordinate()).dDistanceMeters;
+        }
         ApplyProfileForGoal(*optWp, dDistM);
         if (!m_rPathExecutor.PlanToGoal(*optWp))
         {
@@ -86,7 +98,12 @@ namespace statemachine::v2
         m_rLighting.SetLighting(MultimediaBoard::MultimediaBoardLightingState::eAutonomy);
         if (const auto optWp = m_rWaypoints.PeekNextWaypoint(); optWp.has_value())
         {
-            const double dDistM = geoops::CalculateGeoMeasurement(m_rPose.GetPose().stPose.GetGPSCoordinate(), optWp->GetGPSCoordinate()).dDistanceMeters;
+            const auto stPose = m_rPose.GetPose();
+            double dDistM     = std::numeric_limits<double>::infinity();
+            if (stPose.bGpsHealthy)
+            {
+                dDistM = geoops::CalculateGeoMeasurement(stPose.stPose.GetGPSCoordinate(), optWp->GetGPSCoordinate()).dDistanceMeters;
+            }
             ApplyProfileForGoal(*optWp, dDistM);
         }
         m_StuckDetector.ResetStuckChecks();
@@ -151,9 +168,14 @@ namespace statemachine::v2
         }
 
         const double dDistM = geoops::CalculateGeoMeasurement(stPose.stPose.GetGPSCoordinate(), optGoal->GetGPSCoordinate()).dDistanceMeters;
+        if (!std::isfinite(dDistM))
+        {
+            m_rDrive.Stop();
+            return;
+        }
         ApplyProfileForGoal(*optGoal, dDistM);
 
-        if (optGoal->eType == geoops::WaypointType::eTagWaypoint && dDistM <= optGoal->dRadius)
+        if (optGoal->eType == geoops::WaypointType::eTagWaypoint && std::isfinite(optGoal->dRadius) && dDistM <= optGoal->dRadius)
         {
             const auto stDet = m_rPerception.GetBestTargetMarker(optGoal->nID);
             if (stDet.bDetected && std::isfinite(stDet.dCameraDistanceM) && stDet.dCameraDistanceM > 0.0 && stDet.dConfidence >= constants::GESTURE_MIN_CONFIDENCE)
@@ -202,10 +224,14 @@ namespace statemachine::v2
             m_rDrive.DriveHeading(stResult.stHeadingCmd);
         }
 
-        if (std::abs(stResult.dEffort) > 0.0 && m_StuckDetector.CheckIfStuck(stPose.dVelocityMps,
-                                                                             stPose.dAngularVelDegPerSec,
-                                                                             constants::NAVIGATING_STUCK_CHECK_VEL_THRESH,
-                                                                             constants::NAVIGATING_STUCK_CHECK_ROT_THRESH))
+        const bool bCommandedMotion = stResult.bUseTwist
+                                          ? (std::isfinite(stResult.dEffort) && stResult.dEffort > 0.0 &&
+                                             (stResult.stTwistCmd.dVxMps != 0.0 || stResult.stTwistCmd.dVyMps != 0.0 || stResult.stTwistCmd.dOmegaRadPerSec != 0.0))
+                                          : (std::isfinite(stResult.stHeadingCmd.dEffort) && std::abs(stResult.stHeadingCmd.dEffort) > 0.0);
+        if (bCommandedMotion && m_StuckDetector.CheckIfStuck(stPose.dVelocityMps,
+                                                             stPose.dAngularVelDegPerSec,
+                                                             constants::NAVIGATING_STUCK_CHECK_VEL_THRESH,
+                                                             constants::NAVIGATING_STUCK_CHECK_ROT_THRESH))
         {
             m_rDispatcher.EnqueueEvent(Event::eStuck);
         }
@@ -222,9 +248,13 @@ namespace statemachine::v2
             {
                 m_StuckDetector.ResetStuckChecks();
                 const auto optNext = m_rWaypoints.PeekNextWaypoint();
-                if (!optNext.has_value() || !m_rPathExecutor.PlanToGoal(*optNext))
+                if (!optNext.has_value())
                 {
                     return States::eIdle;
+                }
+                if (!m_rPathExecutor.PlanToGoal(*optNext))
+                {
+                    m_rDispatcher.EnqueueEvent(Event::ePlanFailed);
                 }
                 return States::eNavigating;
             }

@@ -11,6 +11,9 @@
 
 /// \cond
 #include <gtest/gtest.h>
+#include <limits>
+#include <string>
+#include <vector>
 
 /// \endcond
 
@@ -223,4 +226,187 @@ TEST_F(FetchSubStateTest, GraspRaiseFaultStaleTelemetryAndSuccessResetAttempts)
     stCtrl.Tick();
     EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_AwaitingCome);
     EXPECT_EQ(stCtrl.GetFetchAttempts(), 0);
+}
+
+TEST_F(FetchSubStateTest, SafeStowNotCancelledOnRetryConsecutiveStaleAndNoSpuriousRaiseOnHome)
+{
+    struct RecordingAutohead final : public IAutoheadService
+    {
+            bool bStowed            = true;
+            bool bGripperClosed     = false;
+            bool bUnderLightEnabled = false;
+            int nStartSafeStowCount = 0;
+            AutoheadTelemetry stTelemetry{};
+            std::vector<std::string> vWinchOps;
+
+            void SetWinchEffort(float fEffort) override { vWinchOps.push_back("effort:" + std::to_string(static_cast<int>(fEffort * 100.0f))); }
+
+            void SetGripperClosed(bool bClosed) override { bGripperClosed = bClosed; }
+
+            void SetUnderLightEnabled(bool bEnabled) override { bUnderLightEnabled = bEnabled; }
+
+            void StartSafeStow() override
+            {
+                ++nStartSafeStowCount;
+                vWinchOps.push_back("stow");
+            }
+
+            bool IsStowed() const override { return bStowed; }
+
+            AutoheadTelemetry GetAutoheadTelemetry() const override { return stTelemetry; }
+    };
+
+    FakeDriveService stDrive;
+    FakePoseService stPose;
+    FakePerceptionService stPerception;
+    FakeSafetyService stSafety;
+    RecordingAutohead stAutohead;
+    FakeAstronautCommsService stComms;
+    FakeLightingService stLighting;
+    FakePathExecutor stExec;
+    FakeClock stClock;
+    FakeEventDispatcher stDispatch;
+
+    stPose.stSnapshot.stPose      = geoops::RoverPose(geoops::GPSCoordinate(37.9500, -91.7700), 0.0);
+    stPose.stSnapshot.bGpsHealthy = true;
+
+    AstronautMissionController stCtrl(stDrive, stPose, stPerception, stSafety, stAutohead, stComms, stLighting, stExec, stClock, stDispatch);
+    stCtrl.Reset();
+
+    // Consecutive stale timer: 0.6 s fresh followed by 0.1 s stale must NOT fault.
+    ASSERT_TRUE(stCtrl.JumpToSubState(static_cast<uint8_t>(AstronautSubState::Sub_DeployingWinch)));
+    stAutohead.stTelemetry.bFresh          = true;
+    stAutohead.stTelemetry.fWinchPositionM = 0.2f;
+    stClock.Advance(0.6);
+    stCtrl.Tick();
+    EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_DeployingWinch);
+
+    stAutohead.stTelemetry.bFresh = false;
+    stClock.Advance(0.1);
+    stCtrl.Tick();
+    EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_DeployingWinch);
+
+    // Reaching consecutive stale grace triggers StartSafeStow() once with no trailing effort:0 cancellation.
+    stAutohead.vWinchOps.clear();
+    stAutohead.nStartSafeStowCount = 0;
+    stClock.Advance(0.5);
+    stCtrl.Tick();
+    ASSERT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_AligningPick);
+    EXPECT_EQ(stAutohead.nStartSafeStowCount, 1);
+    ASSERT_GE(stAutohead.vWinchOps.size(), 2u);
+    EXPECT_EQ(stAutohead.vWinchOps.back(), "stow");
+
+    // Exhausted retry in Sub_DeployingWinch also emits StartSafeStow() exactly once without trailing effort:0.
+    stAutohead.stTelemetry.bFresh          = true;
+    stAutohead.stTelemetry.fWinchPositionM = 0.0f;
+    ASSERT_TRUE(stCtrl.JumpToSubState(static_cast<uint8_t>(AstronautSubState::Sub_DeployingWinch)));
+    stAutohead.stTelemetry.unFaultCode = 2;
+    for (int i = 0; i < constants::MAX_FETCH_ATTEMPTS; ++i)
+    {
+        if (stCtrl.GetSubState() != AstronautSubState::Sub_DeployingWinch)
+        {
+            stPerception.stDownwardPick.bDetected  = true;
+            stPerception.stDownwardPick.dOffsetXMm = 0.0;
+            stPerception.stDownwardPick.dOffsetYMm = 0.0;
+            stClock.Advance(0.2);
+            stCtrl.Tick();
+            stClock.Advance(0.2);
+            stCtrl.Tick();
+        }
+        stAutohead.vWinchOps.clear();
+        stAutohead.nStartSafeStowCount = 0;
+        stClock.Advance(0.1);
+        stCtrl.Tick();
+        EXPECT_EQ(stAutohead.nStartSafeStowCount, 1);
+        EXPECT_EQ(stAutohead.vWinchOps.back(), "stow");
+    }
+    EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_AwaitingFetch);
+
+    // Homed fresh tick in Sub_GraspingPick must not emit a spurious positive raise effort.
+    stAutohead.stTelemetry.unFaultCode = 0;
+    ASSERT_TRUE(stCtrl.JumpToSubState(static_cast<uint8_t>(AstronautSubState::Sub_GraspingPick)));
+    stAutohead.vWinchOps.clear();
+    stAutohead.stTelemetry.bFresh         = true;
+    stAutohead.stTelemetry.bHomeSwitch    = true;
+    stPerception.stDownwardPick.bDetected = false;
+    stClock.Advance(constants::DROP_SETTLE_TIME_S + 0.1);
+    stCtrl.Tick();
+    EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_AwaitingCome);
+    ASSERT_EQ(stAutohead.vWinchOps.size(), 1u);
+    EXPECT_EQ(stAutohead.vWinchOps[0], "effort:0");
+}
+
+TEST_F(FetchSubStateTest, Stage1NanYawStopsTiltUsesEpochAndStage2BackupCliffRetries)
+{
+    FakeDriveService stDrive;
+    FakePoseService stPose;
+    FakePerceptionService stPerception;
+    FakeSafetyService stSafety;
+    FakeAutoheadService stAutohead;
+    FakeAstronautCommsService stComms;
+    FakeLightingService stLighting;
+    FakePathExecutor stExec;
+    FakeClock stClock;
+    FakeEventDispatcher stDispatch;
+
+    stPose.stSnapshot.stPose      = geoops::RoverPose(geoops::GPSCoordinate(37.9500, -91.7700), 0.0);
+    stPose.stSnapshot.bGpsHealthy = true;
+
+    AstronautMissionController stCtrl(stDrive, stPose, stPerception, stSafety, stAutohead, stComms, stLighting, stExec, stClock, stDispatch);
+    stCtrl.Reset();
+    ASSERT_TRUE(stCtrl.JumpToSubState(static_cast<uint8_t>(AstronautSubState::Sub_AligningPick)));
+
+    // Stage 1 NaN yaw must stop cleanly without calling DriveHeading.
+    stPerception.stFrontPick.bDetected     = true;
+    stPerception.stFrontPick.dDistanceM    = 2.0;
+    stPerception.stFrontPick.dYawOffsetDeg = std::numeric_limits<double>::quiet_NaN();
+    stClock.Advance(0.1);
+    stCtrl.Tick();
+    EXPECT_EQ(stDrive.nDriveHeadingCount, 0);
+
+    // Stage 1 tilt uses epoch-tagged EnqueueEvent (vInternal), not EnqueueExternalEvent (vExternal).
+    stSafety.bTiltExceeded = true;
+    stClock.Advance(0.1);
+    stCtrl.Tick();
+    EXPECT_TRUE(stDispatch.vExternal.empty());
+    ASSERT_EQ(stDispatch.vInternal.size(), 1u);
+    EXPECT_EQ(stDispatch.vInternal[0], Event::eTiltLimitExceeded);
+
+    // Stage 2 blind backup seeing cliff must retry instead of emitting dropped Event::eReverse.
+    stSafety.bTiltExceeded = false;
+    stDispatch.vInternal.clear();
+    stPerception.stFrontPick.bDetected     = false;
+    stPerception.stDownwardPick.bDetected  = true;
+    stPerception.stDownwardPick.dOffsetXMm = 50.0;
+    stClock.Advance(0.1);
+    stCtrl.Tick();
+    ASSERT_TRUE(stCtrl.IsAlignStage2());
+
+    stCtrl.OnPause();
+    stPerception.stDownwardPick.bDetected = false;
+    stCtrl.OnResume();    // Arms m_bAlignBackwards = true.
+    stSafety.bCliffReverse = true;
+    stClock.Advance(0.1);
+    stCtrl.Tick();
+    EXPECT_TRUE(stDispatch.vInternal.empty());
+    EXPECT_EQ(stCtrl.GetFetchAttempts(), 1);
+    EXPECT_FALSE(stCtrl.IsAlignStage2());
+    EXPECT_FALSE(stAutohead.bUnderLightEnabled);
+
+    // Stage 2 blind backup re-acquiring front pick turns off under-light and resets to Stage 1.
+    stSafety.bCliffReverse                 = false;
+    stPerception.stDownwardPick.bDetected  = true;
+    stPerception.stDownwardPick.dOffsetXMm = 50.0;
+    stClock.Advance(0.1);
+    stCtrl.Tick();
+    ASSERT_TRUE(stCtrl.IsAlignStage2());
+
+    stCtrl.OnPause();
+    stPerception.stDownwardPick.bDetected = false;
+    stCtrl.OnResume();
+    stPerception.stFrontPick.bDetected = true;
+    stClock.Advance(0.1);
+    stCtrl.Tick();
+    EXPECT_FALSE(stCtrl.IsAlignStage2());
+    EXPECT_FALSE(stAutohead.bUnderLightEnabled);
 }

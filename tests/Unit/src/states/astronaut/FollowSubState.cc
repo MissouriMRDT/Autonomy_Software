@@ -11,6 +11,7 @@
 
 /// \cond
 #include <gtest/gtest.h>
+#include <limits>
 
 /// \endcond
 
@@ -176,4 +177,55 @@ TEST_F(FollowSubStateTest, VisualLossRotatesTowardAstronautGpsAndStayCommandPree
     stCtrl.Tick();
     EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_HoldingStay);
     EXPECT_EQ(stLighting.eLastLighting, MultimediaBoard::MultimediaBoardLightingState::eReachedGoal);
+}
+
+TEST_F(FollowSubStateTest, ObstacleDoesNotStarveStayTiltUsesEpochAndSixtyHzWalkingStaysActive)
+{
+    FakeDriveService stDrive;
+    FakePoseService stPose;
+    FakePerceptionService stPerception;
+    FakeSafetyService stSafety;
+    FakeAutoheadService stAutohead;
+    FakeAstronautCommsService stComms;
+    FakeLightingService stLighting;
+    FakePathExecutor stExec;
+    FakeClock stClock;
+    FakeEventDispatcher stDispatch;
+
+    stPose.stSnapshot.stPose      = geoops::RoverPose(geoops::GPSCoordinate(37.9500, -91.7700), 0.0);
+    stPose.stSnapshot.bGpsHealthy = true;
+
+    AstronautMissionController stCtrl(stDrive, stPose, stPerception, stSafety, stAutohead, stComms, stLighting, stExec, stClock, stDispatch);
+    stCtrl.Reset();
+    stComms.qCommands.push_back(static_cast<uint8_t>(AstronautCommand::CMD_FOLLOW));
+    stCtrl.Tick();
+
+    // 60 Hz walking (0.05 m/tick -> 3.0 m/s total) must NOT trigger stationary completion.
+    stPerception.stPerson.bDetected  = true;
+    stPerception.stPerson.dDistanceM = 2.0;
+    for (int i = 1; i <= 12; ++i)
+    {
+        stPerception.stPerson.dDistanceM = 2.0 + 0.05 * i;    // Moves 0.60 m inside <= 2.6 m (check <= 2.5 m steps).
+        if (stPerception.stPerson.dDistanceM > 2.5)
+        {
+            stPerception.stPerson.dDistanceM = 2.5 - 0.05 * (i - 10);
+        }
+        stClock.Advance(0.2);
+        stCtrl.Tick();
+    }
+    EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_Following);
+
+    // Tilt emits epoch-tagged internal event (not external).
+    stSafety.bTiltExceeded = true;
+    stCtrl.Tick();
+    EXPECT_TRUE(stDispatch.vExternal.empty());
+    ASSERT_FALSE(stDispatch.vInternal.empty());
+    EXPECT_EQ(stDispatch.vInternal.back(), Event::eTiltLimitExceeded);
+    stSafety.bTiltExceeded = false;
+
+    // Obstacle brake must NOT starve CMD_STAY preemption.
+    stSafety.bObstacleBlocked = true;
+    stComms.qCommands.push_back(static_cast<uint8_t>(AstronautCommand::CMD_STAY));
+    stCtrl.Tick();
+    EXPECT_EQ(stCtrl.GetSubState(), AstronautSubState::Sub_HoldingStay);
 }

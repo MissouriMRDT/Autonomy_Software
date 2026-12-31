@@ -148,3 +148,53 @@ TEST_F(SafetyMonitorTest, CliffSlopeSwerveAndNegativePitchCheck)
     stSnap.dPitchDeg   = -31.0;
     EXPECT_TRUE(stMonitor.IsTiltLimitExceeded(stSnap));
 }
+
+TEST_F(SafetyMonitorTest, HandlesBoundaryThresholdsNonFiniteProfilesAndNullProviders)
+{
+    SafetyMonitor stNullMonitor;
+    const geoops::RoverPose stPose(geoops::GPSCoordinate(37.9500, -91.7700), 0.0);
+    EXPECT_FALSE(stNullMonitor.ShouldTriggerCliffReverse());
+    EXPECT_TRUE(stNullMonitor.GetLocalObstacles().empty());
+    EXPECT_FALSE(stNullMonitor.IsObstacleBlocked());
+    EXPECT_DOUBLE_EQ(stNullMonitor.EvaluateVectorSlopeDeg(stPose, 0.0, 2.0), 0.0);
+    EXPECT_DOUBLE_EQ(stNullMonitor.ComputeSafeLateralSwerve(stPose, stPose.GetGPSCoordinate(), 0.4).dVxMps, 0.4);
+    EXPECT_DOUBLE_EQ(stNullMonitor.GetMinFrontObstacleDistanceM(), 99.0);
+
+    SafetyProfile stProfile;
+    stProfile.dMaxTiltStopDeg = 30.0;
+    stNullMonitor.ApplySafetyProfile(stProfile);
+
+    IPoseService::PoseSnapshot stSnap;
+    stSnap.bImuHealthy = true;
+    stSnap.dRollDeg    = 30.0;
+    EXPECT_TRUE(stNullMonitor.IsTiltLimitExceeded(stSnap));
+
+    stProfile.dMaxTiltStopDeg = std::numeric_limits<double>::quiet_NaN();
+    stNullMonitor.ApplySafetyProfile(stProfile);
+    stSnap.dRollDeg = 0.0;
+    EXPECT_TRUE(stNullMonitor.IsTiltLimitExceeded(stSnap));
+
+    double dMinDist = constants::ASTRONAUT_STANDOFF_HARD_BRAKE_M;
+    SafetyMonitor::Providers stProviders;
+    stProviders.fnGetMinFrontObstacleM = [&]()
+    {
+        return dMinDist;
+    };
+    SafetyMonitor stMonitor(stProviders);
+    stProfile                        = SafetyProfile{};
+    stProfile.bEnableStereoObstacles = false;
+    stProfile.dHumanStandoffBrakeM   = constants::ASTRONAUT_STANDOFF_HARD_BRAKE_M;
+    stMonitor.ApplySafetyProfile(stProfile);
+
+    // Exact standoff boundary blocks; non-finite distance blocks; clear distance with stereo disabled unblocks.
+    EXPECT_TRUE(stMonitor.IsObstacleBlocked());
+    dMinDist = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_TRUE(stMonitor.IsObstacleBlocked());
+    dMinDist = constants::ASTRONAUT_STANDOFF_HARD_BRAKE_M + 0.5;
+    EXPECT_FALSE(stMonitor.IsObstacleBlocked());
+
+    // NaN standoff threshold must fail safe (blocked) when a distance provider is wired.
+    stProfile.dHumanStandoffBrakeM = std::numeric_limits<double>::quiet_NaN();
+    stMonitor.ApplySafetyProfile(stProfile);
+    EXPECT_TRUE(stMonitor.IsObstacleBlocked());
+}

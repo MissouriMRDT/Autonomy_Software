@@ -56,7 +56,7 @@ namespace statemachine::v2
             void CloseDownwardCamera() override;
             void SaveDetectionOverlay(const std::string& szTag) override;
 
-            static MarkerDetection SelectBestMarker(const std::vector<tagdetectutils::ArucoTag>& vTags, int nTagId, bool bFromRearCam, uint64_t ullFrameSeq);
+            static MarkerDetection SelectBestMarker(const std::vector<tagdetectutils::ArucoTag>& vTags, int nTagId, uint64_t ullFrameSeq);
             static std::string SanitizeOverlayTag(const std::string& szTag);
 
         private:
@@ -70,17 +70,12 @@ namespace statemachine::v2
                     uint64_t ullFrameSeq = 0;
             };
 
-            static MarkerDetection FindBestInSlot(const std::shared_ptr<TagDetector>& pDetector,
-                                                  TagSnapshotSlot& rSlot,
-                                                  std::atomic<uint64_t>& rSharedSeq,
-                                                  int nTagId,
-                                                  bool bFromRearCam);
+            static MarkerDetection FindBestInSlot(const std::shared_ptr<TagDetector>& pDetector, TagSnapshotSlot& rSlot, std::atomic<uint64_t>& rSharedSeq, int nTagId);
 
             TagDetectionHandler* m_pTagHandler;
             CameraHandler* m_pCameraHandler;
             mutable std::atomic<uint64_t> m_ullSharedFrameSeq{0};
             mutable TagSnapshotSlot m_stFrontSlot;
-            mutable TagSnapshotSlot m_stRearSlot;
             std::atomic<bool> m_bDownwardCameraOpen{false};
     };
 

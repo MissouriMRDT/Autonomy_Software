@@ -24,8 +24,9 @@ namespace statemachine::v2
 
     bool PoseEstimator::IsFixTypeHealthy(geoops::PositionFixType eFixType)
     {
+        // Rev1 GPSLATLONALT omits FixType and resets it to eUNKNOWN (NavigationBoard.cpp:427); rely on accuracy/age guards for eUNKNOWN.
         return eFixType == geoops::PositionFixType::eFix2D || eFixType == geoops::PositionFixType::eFix3D ||
-               eFixType == geoops::PositionFixType::eGNSSDeadReckoningCombined;
+               eFixType == geoops::PositionFixType::eGNSSDeadReckoningCombined || eFixType == geoops::PositionFixType::eUNKNOWN;
     }
 
     void PoseEstimator::SetStationaryHint(bool bStationary)
@@ -46,7 +47,7 @@ namespace statemachine::v2
                                      (stNav.dGpsAgeSec <= constants::GPS_STALE_TIMEOUT_S) && (stOut.d2DAccuracyM <= constants::GPS_MAX_HEALTHY_2D_ACCURACY_M);
         stOut.bHasRtkFix           = stOut.bGpsHealthy && (stOut.d2DAccuracyM <= constants::RTK_FIX_MAX_2D_ACCURACY_M);
 
-        double dFusedHeadingDeg    = numops::InputAngleModulus(stNav.dHeadingDeg, 0.0, 360.0);
+        double dFusedHeadingDeg    = std::isfinite(stNav.dHeadingDeg) ? numops::InputAngleModulus(stNav.dHeadingDeg, 0.0, 360.0) : stNav.dHeadingDeg;
 
         // StateMachineHandler.cpp:384 skips ZED IMU fusion in MODE_SIM: report healthy with flat roll/pitch fallback.
         if (m_bSimMode)
@@ -82,11 +83,12 @@ namespace statemachine::v2
             if (stOut.bImuHealthy)
             {
                 m_bOutageLogged         = false;
-                const double dRawYawDeg = numops::InputAngleModulus(stImu.dYawDeg, 0.0, 360.0);
+                const bool bYawFinite   = std::isfinite(stImu.dYawDeg);
+                const double dRawYawDeg = bYawFinite ? numops::InputAngleModulus(stImu.dYawDeg, 0.0, 360.0) : stImu.dYawDeg;
                 const bool bStraightMotion =
                     std::abs(stNav.dVelocityMps) > constants::ZED_REALIGN_VEL_THRESH && std::abs(stNav.dAngularVelDegPerSec) < constants::ZED_REALIGN_ROT_THRESH;
                 const bool bStationaryCompassValid = m_bStationaryHint && constants::NAV_COMPASS_VALID_WHEN_STATIONARY;
-                if (stOut.bGpsHealthy && std::isfinite(dFusedHeadingDeg) && std::isfinite(dRawYawDeg) && (bStationaryCompassValid || bStraightMotion))
+                if (stOut.bGpsHealthy && std::isfinite(dFusedHeadingDeg) && bYawFinite && (bStationaryCompassValid || bStraightMotion))
                 {
                     const double dNewOffsetDeg = numops::InputAngleModulus(dFusedHeadingDeg - dRawYawDeg, 0.0, 360.0);
                     const double dDeltaDeg     = numops::AngularDifference(m_dZedHeadingOffsetDeg, dNewOffsetDeg);
@@ -96,9 +98,12 @@ namespace statemachine::v2
                     }
                     m_dZedHeadingOffsetDeg = dNewOffsetDeg;
                 }
-                dFusedHeadingDeg = numops::InputAngleModulus(dRawYawDeg + m_dZedHeadingOffsetDeg, 0.0, 360.0);
-                stOut.dRollDeg   = stImu.dRollDeg;
-                stOut.dPitchDeg  = stImu.dPitchDeg;
+                if (bYawFinite)
+                {
+                    dFusedHeadingDeg = numops::InputAngleModulus(dRawYawDeg + m_dZedHeadingOffsetDeg, 0.0, 360.0);
+                }
+                stOut.dRollDeg  = stImu.dRollDeg;
+                stOut.dPitchDeg = stImu.dPitchDeg;
             }
             else
             {

@@ -36,22 +36,27 @@ namespace statemachine::v2
         stProfile.bEnableStereoObstacles = true;
         stProfile.bEnableCliffDetection  = true;
         stProfile.bEnableStuckDetection  = true;
+        if (m_bHasLastGeolocated)
+        {
+            stProfile.bHasMaskedTarget    = true;
+            stProfile.stMaskedTargetCoord = m_stLastGeolocatedPose;
+            stProfile.dTargetMaskRadiusM  = 1.0;
+        }
         m_rSafety.ApplySafetyProfile(stProfile);
     }
 
     void ApproachingMarkerState::Enter()
     {
+        m_bHasSeenTarget     = false;
+        m_bHasLastGeolocated = false;
+        m_bGpsWaitActive     = false;
         ApplyApproachProfile();
         if (const auto optWp = m_rWaypoints.PeekNextWaypoint(); optWp.has_value())
         {
             m_stGoalWaypoint = *optWp;
         }
-        m_dActiveLostTimeS   = 0.0;
-        m_dLastTickSec       = m_rClock.NowSeconds();
-        m_bHasSeenTarget     = false;
-        m_bHasLastGeolocated = false;
-        m_bDriveBackwards    = false;
-        m_bGpsWaitActive     = false;
+        m_dActiveLostTimeS = 0.0;
+        m_dLastTickSec     = m_rClock.NowSeconds();
         m_StuckDetector.ResetStuckChecks();
     }
 
@@ -121,9 +126,14 @@ namespace statemachine::v2
         }
         m_bGpsWaitActive = false;
 
-        if (m_stGoalWaypoint.dRadius > 0.0)
+        if (std::isfinite(m_stGoalWaypoint.dRadius) && m_stGoalWaypoint.dRadius > 0.0)
         {
             const double dDistFromGoal = geoops::CalculateGeoMeasurement(stPose.stPose.GetGPSCoordinate(), m_stGoalWaypoint.GetGPSCoordinate()).dDistanceMeters;
+            if (!std::isfinite(dDistFromGoal))
+            {
+                m_rDrive.Stop();
+                return;
+            }
             if (dDistFromGoal > m_stGoalWaypoint.dRadius)
             {
                 m_rDrive.Stop();
@@ -138,13 +148,12 @@ namespace statemachine::v2
         {
             m_dActiveLostTimeS        = 0.0;
             m_bHasSeenTarget          = true;
-            m_bDriveBackwards         = stDet.bFromRearCam;
-            const double dOffM        = stDet.bFromRearCam ? constants::CAMERA_TO_REAR_BUMPER_OFFSET_M : constants::CAMERA_TO_FRONT_BUMPER_OFFSET_M;
-            const double dBumperDistM = stDet.dCameraDistanceM - dOffM;
+            const double dBumperDistM = stDet.dCameraDistanceM - constants::CAMERA_TO_FRONT_BUMPER_OFFSET_M;
             if (stDet.bHasGeolocatedPose)
             {
                 m_bHasLastGeolocated   = true;
                 m_stLastGeolocatedPose = stDet.stGeolocatedPose;
+                ApplyApproachProfile();
             }
 
             if (dBumperDistM <= constants::APPROACH_MARKER_STOP_DISTANCE_M)
@@ -155,9 +164,12 @@ namespace statemachine::v2
             }
 
             const double dCurHeadingDeg = stPose.stPose.GetCompassHeading();
-            // Only add +180 deg when rear-cam yaw is camera-relative (non-geolocated); geolocated yaw is already rover-front-relative.
-            const double dRearOffsetDeg    = (stDet.bFromRearCam && !stDet.bHasGeolocatedPose) ? 180.0 : 0.0;
-            const double dTargetHeadingDeg = numops::InputAngleModulus(dCurHeadingDeg + dRearOffsetDeg + stDet.dYawOffsetDeg, 0.0, 360.0);
+            if (!std::isfinite(dCurHeadingDeg) || !std::isfinite(stDet.dYawOffsetDeg))
+            {
+                m_rDrive.Stop();
+                return;
+            }
+            const double dTargetHeadingDeg = numops::InputAngleModulus(dCurHeadingDeg + stDet.dYawOffsetDeg, 0.0, 360.0);
             m_dLastHeadingDeg              = dTargetHeadingDeg;
 
             if (m_rSafety.IsObstacleBlocked())
@@ -169,14 +181,14 @@ namespace statemachine::v2
             const double dRamp   = std::clamp(dBumperDistM / 2.0, 0.35, 1.0);
             const double dEffort = constants::APPROACH_MARKER_MAX_EFFORT * dRamp;
             const double dSlope  = m_rSafety.EvaluateVectorSlopeDeg(stPose.stPose, dTargetHeadingDeg, dBumperDistM);
-            if (dSlope > constants::DEFAULT_MAX_PITCH_SLOPE_DEG && m_rDrive.SupportsHolonomicStrafe())
+            if (std::isfinite(dSlope) && dSlope > constants::DEFAULT_MAX_PITCH_SLOPE_DEG && m_rDrive.SupportsHolonomicStrafe())
             {
                 const auto stTarget = m_bHasLastGeolocated ? m_stLastGeolocatedPose : m_stGoalWaypoint.GetGPSCoordinate();
                 m_rDrive.DriveTwist(m_rSafety.ComputeSafeLateralSwerve(stPose.stPose, stTarget, dEffort), dEffort);
             }
             else
             {
-                m_rDrive.DriveHeading({dEffort, dTargetHeadingDeg, dCurHeadingDeg, m_bDriveBackwards});
+                m_rDrive.DriveHeading({dEffort, dTargetHeadingDeg, dCurHeadingDeg, false});
             }
         }
         else
@@ -193,15 +205,18 @@ namespace statemachine::v2
                 if (m_rSafety.IsObstacleBlocked())
                 {
                     m_rDrive.Stop();
+                    return;
                 }
-                else
+                const double dCurHeadingDeg = stPose.stPose.GetCompassHeading();
+                const double dCoastHeading  = m_bHasLastGeolocated
+                                                  ? geoops::CalculateGeoMeasurement(stPose.stPose.GetGPSCoordinate(), m_stLastGeolocatedPose).dStartRelativeBearing
+                                                  : m_dLastHeadingDeg;
+                if (!std::isfinite(dCurHeadingDeg) || !std::isfinite(dCoastHeading))
                 {
-                    const double dCurHeadingDeg = stPose.stPose.GetCompassHeading();
-                    const double dCoastHeading  = m_bHasLastGeolocated
-                                                      ? geoops::CalculateGeoMeasurement(stPose.stPose.GetGPSCoordinate(), m_stLastGeolocatedPose).dStartRelativeBearing
-                                                      : m_dLastHeadingDeg;
-                    m_rDrive.DriveHeading({constants::APPROACH_MARKER_MAX_EFFORT * 0.5, dCoastHeading, dCurHeadingDeg, m_bDriveBackwards});
+                    m_rDrive.Stop();
+                    return;
                 }
+                m_rDrive.DriveHeading({constants::APPROACH_MARKER_MAX_EFFORT * 0.5, dCoastHeading, dCurHeadingDeg, false});
             }
         }
 

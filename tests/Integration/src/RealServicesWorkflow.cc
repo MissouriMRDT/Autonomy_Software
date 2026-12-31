@@ -144,13 +144,19 @@ TEST_F(RealServicesWorkflowTest, RealStackStartCliffAbortStowGateResumeAndComple
     ASSERT_EQ(stEngine.GetCurrentState(), States::eNavigating);
     EXPECT_EQ(stPlanner.nCalls, 1);
     EXPECT_GT(stBoard.GetDrivePowers().dLeftDrivePower, 0.0);
+    EXPECT_GT(stBoard.GetDrivePowers().dRightDrivePower, 0.0);
 
-    // Real SafetyMonitor cliff -> pushes eReversing and backs up.
+    // Real SafetyMonitor cliff -> pushes eReversing; next Step() runs ReversingState::Run(), commits obstacle, and backs up.
     bCliff = true;
     stClock.Advance(0.1);
     stEngine.Step();
     ASSERT_EQ(stEngine.GetCurrentState(), States::eReversing);
     bCliff = false;
+    stClock.Advance(0.1);
+    stEngine.Step();
+    EXPECT_FALSE(stWaypoints.vLegObstacles.empty());
+    EXPECT_LT(stBoard.GetDrivePowers().dLeftDrivePower, 0.0);
+    EXPECT_LT(stBoard.GetDrivePowers().dRightDrivePower, 0.0);
 
     // Immediate abort zeroes DriveBoard and latches abort; eStart waits for AutoheadDriver home switch.
     stAutohead.OnHomeSwitchSample(false);
@@ -160,6 +166,7 @@ TEST_F(RealServicesWorkflowTest, RealStackStartCliffAbortStowGateResumeAndComple
     EXPECT_EQ(stEngine.GetCurrentState(), States::eIdle);
     EXPECT_TRUE(stDrive.IsAbortLatched());
     EXPECT_DOUBLE_EQ(stBoard.GetDrivePowers().dLeftDrivePower, 0.0);
+    EXPECT_DOUBLE_EQ(stBoard.GetDrivePowers().dRightDrivePower, 0.0);
 
     stEngine.EnqueueExternalEvent(Event::eStart);
     stClock.Advance(0.1);
@@ -167,10 +174,29 @@ TEST_F(RealServicesWorkflowTest, RealStackStartCliffAbortStowGateResumeAndComple
     EXPECT_EQ(stEngine.GetCurrentState(), States::eIdle);
     EXPECT_TRUE(stEngine.IsPendingResume());
 
-    // Fresh home switch unblocks pending resume straight back to eNavigating (HandleAbort unwound recovery eReversing).
+    // Fresh home switch unblocks pending resume straight back to eNavigating (HandleAbort unwound recovery eReversing) and replans.
     stAutohead.OnHomeSwitchSample(true);
     stClock.Advance(0.1);
     stEngine.Step();
     EXPECT_EQ(stEngine.GetCurrentState(), States::eNavigating);
     EXPECT_FALSE(stDrive.IsAbortLatched());
+    EXPECT_EQ(stPlanner.nCalls, 2);
+    EXPECT_GT(stBoard.GetDrivePowers().dLeftDrivePower, 0.0);
+    EXPECT_GT(stBoard.GetDrivePowers().dRightDrivePower, 0.0);
+
+    // Reach goal -> eVerifyingPosition -> green flash -> pop waypoint -> eIdle.
+    stNav.stGps                            = geoops::GPSCoordinate(stGoal.dLatitude, stGoal.dLongitude, 0.0);
+    stNav.stGps.eCoordinateAccuracyFixType = geoops::PositionFixType::eFix3D;
+    stNav.stGps.d2DAccuracy                = 0.5;
+    stClock.Advance(0.1);
+    stEngine.Step();
+    ASSERT_EQ(stEngine.GetCurrentState(), States::eVerifyingPosition);
+    for (int nI = 0; nI < 100 && stEngine.GetCurrentState() != States::eIdle; ++nI)
+    {
+        stClock.Advance(0.1);
+        stEngine.Step();
+    }
+    EXPECT_EQ(stEngine.GetCurrentState(), States::eIdle);
+    EXPECT_EQ(stWaypoints.GetWaypointCount(), 0u);
+    EXPECT_EQ(stLighting.eLastLighting, MultimediaBoard::MultimediaBoardLightingState::eOff);
 }

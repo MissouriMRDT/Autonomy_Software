@@ -48,3 +48,23 @@ TEST_F(WaypointHandlerTest, AddsAndClearsObstacles)
     m_pWaypointHandler->ClearObstacles();
     EXPECT_EQ(m_pWaypointHandler->GetObstaclesCount(), 0);
 }
+
+TEST_F(WaypointHandlerTest, TracksObstacleRevisionAndIgnoresEmptyOrOutOfBoundsDeletes)
+{
+    const uint64_t ullInit = m_pWaypointHandler->GetObstacleRevision();
+    m_pWaypointHandler->DeleteObstacle(0);
+    m_pWaypointHandler->ClearObstacles();
+    EXPECT_EQ(m_pWaypointHandler->GetObstacleRevision(), ullInit);
+
+    const geoops::GPSCoordinate stObs(37.9520, -91.7740);
+    m_pWaypointHandler->AddObstacle(stObs, 2.0);
+    const uint64_t ullAfterAdd = m_pWaypointHandler->GetObstacleRevision();
+    EXPECT_GT(ullAfterAdd, ullInit);
+
+    m_pWaypointHandler->DeleteObstacle(5);
+    EXPECT_EQ(m_pWaypointHandler->GetObstacleRevision(), ullAfterAdd);
+
+    m_pWaypointHandler->DeleteObstacle(stObs);
+    EXPECT_GT(m_pWaypointHandler->GetObstacleRevision(), ullAfterAdd);
+    EXPECT_EQ(m_pWaypointHandler->GetObstaclesCount(), 0);
+}

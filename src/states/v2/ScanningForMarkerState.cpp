@@ -117,14 +117,25 @@ namespace statemachine::v2
         if (stPose.bYawFeedbackHealthy)
         {
             const double dCurHeadingDeg = stPose.stPose.GetCompassHeading();
-            if (m_bPrevYawHealthy)
+            if (std::isfinite(dCurHeadingDeg))
             {
-                m_dSignedAccumulatedYawDeg += numops::AngularDifference(m_dLastHeadingDeg, dCurHeadingDeg);
+                if (m_bPrevYawHealthy && std::isfinite(m_dLastHeadingDeg))
+                {
+                    m_dSignedAccumulatedYawDeg += numops::AngularDifference(m_dLastHeadingDeg, dCurHeadingDeg);
+                }
+                // Snap baseline on recovery (or update per tick) so yaw-health recovery never adds a +/-180 jump.
+                m_dLastHeadingDeg = dCurHeadingDeg;
+                m_bPrevYawHealthy = true;
             }
-            // Snap baseline on recovery (or update per tick) so yaw-health recovery never adds a +/-180 jump.
-            m_dLastHeadingDeg = dCurHeadingDeg;
+            else
+            {
+                m_bPrevYawHealthy = false;
+            }
         }
-        m_bPrevYawHealthy = stPose.bYawFeedbackHealthy;
+        else
+        {
+            m_bPrevYawHealthy = false;
+        }
 
         if ((stPose.bYawFeedbackHealthy && std::abs(m_dSignedAccumulatedYawDeg) >= 360.0) || m_dActiveElapsedS >= constants::SCANNING_MARKER_TIMEOUT_S)
         {
