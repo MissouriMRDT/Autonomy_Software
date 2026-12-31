@@ -161,9 +161,10 @@ endif()
 if(ENABLE_CUDA)
     message("--   [x]: CUDA Support: Enabled")
     enable_language(CUDA)
-
+    add_compile_definitions(__AUTONOMY_CUDA_MODE__=1)
 else()
     message("--   []: CUDA Support: Disabled")
+    add_compile_definitions(__AUTONOMY_CUDA_MODE__=0)
 endif()
 
 ####################################################################################################################
@@ -190,52 +191,65 @@ endif()
 
 ## Find Threads
 find_package(Threads REQUIRED)
+message("Found Threads")
 
 ## Find OpenMP
 find_package(OpenMP REQUIRED)
+message("Found OpenMP")
 
 ## Find Quill
 find_package(quill REQUIRED)
+message("Found quill")
 
 ## Find LibDataChannel
 find_package(LibDataChannel REQUIRED)
+message("Found LibDataChannel")
 
 ## Find nlohmann JSON.
 find_package(nlohmann_json 3.2.0 REQUIRED)
+message("found nlohmnann_json")
 
 ## Find DuckDB.
 find_library(DUCKDB_LIBRARY NAMES duckdb REQUIRED)
 find_path(DUCKDB_INCLUDE_DIR NAMES duckdb.hpp REQUIRED)
 include_directories(SYSTEM ${DUCKDB_INCLUDE_DIR})
+message("found DuckDB")
 
 ## Find OpenSSL
 find_package(OpenSSL REQUIRED)
+message("found openSSL")
 
 ## Find FFMPEG.
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavcodec libavformat libavutil libswscale libswresample libavdevice libavfilter libpostproc SvtAv1Enc)
 include_directories(${FFMPEG_INCLUDE_DIRS})
+message("found FFMPEG")
 
 ## Find Google Test
 find_package(GTest CONFIG REQUIRED)
 include(GoogleTest)
 add_library(GTest::GTest INTERFACE IMPORTED)
 target_link_libraries(GTest::GTest INTERFACE gtest_main)
+message("Found google test")
 
 ## Find Eigen3.
 find_package(Eigen3 3.3 REQUIRED NO_MODULE)
+message("Found Eigen3 3.3")
 
 ## Find OpenCV.
 find_package(OpenCV REQUIRED)
+message("found OpenCV")
 
 ## Find Geographic Lib.
 find_package(GeographicLib REQUIRED)
+message("found GeographicLib")
 
 ## Find ZEDSDK. Add as system package to supress library warnings.
 find_package(ZED 4 REQUIRED)
 include_directories(SYSTEM ${ZED_INCLUDE_DIRS})
 
 ## Find CUDA. Must match ZEDSDK version. Add as system package to supress library warnings.
+message("finding CUDA stuff (temp debug message)")
 find_package(CUDAToolkit ${ZED_CUDA_VERSION} REQUIRED)
 include_directories(SYSTEM ${CUDAToolkit_INCLUDE_DIRS})
 
