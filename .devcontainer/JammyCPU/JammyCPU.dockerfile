@@ -48,6 +48,7 @@ RUN apt-get update
     #curl is used for the shell script to install c++
     #nlohmann-json3-dev is mentioned in CMake, it is assumed to be useful
     #unzip is needed when downloading DuckDB
+    #libavdevice libavfilter libpostproc libsvtav1enc-dev are all listed as required packages for FFMPEG in CMakeLists
 
 RUN apt-get update && apt-get install --no-install-recommends -y \
     sudo \
@@ -69,9 +70,10 @@ RUN apt-get update && apt-get install --no-install-recommends -y \
     curl \
     nlohmann-json3-dev \
     gcovr \
-    unzip
+    unzip \
+    libavdevice-dev libavfilter-dev libpostproc-dev libsvtav1enc-dev
     
-#Optional pacakges
+#Optional packages
     #ffmpeg is generally nice to have for video processing
     #bat is a cat clone with syntax highlighting and Git integration
     #bash-completion is generally nice to have for command line usage

@@ -18,13 +18,13 @@ if(NOT GCC_VERSION VERSION_EQUAL "10.0")
     message(FATAL_ERROR "Only GCC 10.0 is allowed! Detected GCC version ${GCC_VERSION}.")
 endif()
 
+## Project Name and Version
+project(Autonomy_Software VERSION 24.05.00 LANGUAGES C CXX)
+
 ## C++ Version 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++20")
-
-## Project Name and Version
-project(Autonomy_Software VERSION 24.05.00 LANGUAGES C CXX)
+#set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++20")
 
 ## CMake Policies
 set(CMAKE_SUPPRESS_DEVELOPER_WARNINGS 1 CACHE INTERNAL "Suppress developer warnings")
@@ -221,6 +221,8 @@ message("found openSSL")
 
 ## Find FFMPEG.
 find_package(PkgConfig REQUIRED)
+#I have no idea why pkg_check_modules is used here. To the best of my knowledge we don't directly use FFMPEG - Grant Bergstrom, 12-30-2026
+#These could be packages for a camera or something IDK
 pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavcodec libavformat libavutil libswscale libswresample libavdevice libavfilter libpostproc SvtAv1Enc)
 include_directories(${FFMPEG_INCLUDE_DIRS})
 message("found FFMPEG")
@@ -240,30 +242,58 @@ message("Found Eigen3 3.3")
 find_package(OpenCV REQUIRED)
 message("found OpenCV")
 
-## Find Geographic Lib.
+# Find GeographicLib
+list(APPEND CMAKE_MODULE_PATH "/usr/share/cmake/geographiclib")#the geographiclib package is not installed on the default search path and is not found by 
+#find_package, adding this is supposed to be a workaround for that
 find_package(GeographicLib REQUIRED)
-message("found GeographicLib")
 
-## Find ZEDSDK. Add as system package to supress library warnings.
-find_package(ZED 4 REQUIRED)
-include_directories(SYSTEM ${ZED_INCLUDE_DIRS})
+if(ENABLE_CUDA)
+    ## Find CUDA. Must match ZEDSDK version. Add as system package to supress library warnings.
+    message("Enabling ZED / CUDA support")
+    find_package(CUDAToolkit ${ZED_CUDA_VERSION} REQUIRED)
+    include_directories(SYSTEM ${CUDAToolkit_INCLUDE_DIRS})
 
-## Find CUDA. Must match ZEDSDK version. Add as system package to supress library warnings.
-message("finding CUDA stuff (temp debug message)")
-find_package(CUDAToolkit ${ZED_CUDA_VERSION} REQUIRED)
-include_directories(SYSTEM ${CUDAToolkit_INCLUDE_DIRS})
+    ## Find ZEDSDK. Add as system package to supress library warnings.
+    find_package(ZED 4 REQUIRED)
+    include_directories(SYSTEM ${ZED_INCLUDE_DIRS})
+
+    ## Define libraries for ZED. Optionally static or dynamic.
+    if (LINK_SHARED_ZED)
+        set(ZED_LIBS ${ZED_LIBRARIES} CUDA::toolkit)
+    else()
+        set(ZED_LIBS ${ZED_LIBRARIES_STATIC_RELEASE} CUDA::toolkit)
+    endif()
+
+else ()
+    message("ZED / CUDA support not enabled")
+    set(ZED_LIBS "")#ZED libraries are set to empty to avoid modifying things later or something
+endif()
 
 ## Find PyTorch.
-set(CAFFE2_USE_CUDNN "1")
-set(TORCH_CUDA_ARCH_LIST "8.0 8.6 8.9 9.0")
-find_package(Torch REQUIRED)
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${TORCH_CXX_FLAGS}")
+if (ENABLE_CUDA)
+    set(CAFFE2_USE_CUDNN "1")
+    set(TORCH_CUDA_ARCH_LIST "8.0 8.6 8.9 9.0")
+endif()
+#vibecoded thing to find the path Pytorch C++ stuff after it was installed with the pip package manager
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
-## Define libraries for ZED. Optionally static or dynamic.
-if (LINK_SHARED_ZED)
-    set(ZED_LIBS ${ZED_LIBRARIES} CUDA::toolkit)
+execute_process(
+    COMMAND ${Python3_EXECUTABLE} -c
+            "import torch; print(torch.utils.cmake_prefix_path)"
+    OUTPUT_VARIABLE TORCH_CMAKE_PREFIX_PATH
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    RESULT_VARIABLE TORCH_PYTHON_RESULT
+)
+
+if(TORCH_PYTHON_RESULT EQUAL 0)
+    list(APPEND CMAKE_PREFIX_PATH "${TORCH_CMAKE_PREFIX_PATH}")
+    find_package(Torch REQUIRED)
+
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${TORCH_CXX_FLAGS}")
+
+    message(STATUS "PyTorch found: ${TORCH_CMAKE_PREFIX_PATH}")
 else()
-    set(ZED_LIBS ${ZED_LIBRARIES_STATIC_RELEASE} CUDA::toolkit)
+    message(FATAL_ERROR "PyTorch Python package not found")
 endif()
 
 ## Add special flag if compiling on aarch64.
@@ -286,10 +316,10 @@ endif()
 
 ## Search Project Directories for CPP Files
 file(GLOB_RECURSE SRC           CONFIGURE_DEPENDS  "src/*.cpp")
-file(GLOB_RECURSE Examples_SRC  CONFIGURE_DEPENDS  "examples/*/*.cpp")
 file(GLOB_RECURSE External_SRC  CONFIGURE_DEPENDS  "external/src/*.cpp")
 
 if (BUILD_EXAMPLES_MODE)
+    file(GLOB_RECURSE Examples_SRC  CONFIGURE_DEPENDS  "examples/*/*.cpp")
     add_executable(${EXE_NAME} ${External_SRC} ${SRC} ${Examples_SRC} ${Tools_SRC})
 else()
     add_executable(${EXE_NAME} ${External_SRC} ${SRC} ${Tools_SRC})
@@ -328,8 +358,8 @@ target_precompile_headers(${EXE_NAME} PRIVATE
     <string>
     <memory>
     <Eigen/Dense>
-    <pcl/point_cloud.h>
-    <pcl/point_types.h>
+    #<pcl/point_cloud.h>
+    #<pcl/point_types.h>
     <torch/torch.h>
     <opencv2/opencv.hpp>
 )
@@ -346,9 +376,9 @@ if (BUILD_TESTS_MODE)
     file(GLOB         Runner_SRC            CONFIGURE_DEPENDS  "tests/main.cc")
 
     ## Find Source Files Required for Tests
-    file(GLOB_RECURSE TEST_SRC       CONFIGURE_DEPENDS  "src/*.cpp")
+    # file(GLOB_RECURSE TEST_SRC       CONFIGURE_DEPENDS  "src/*.cpp")
     # Remove main.cpp from test compilation to avoid duplicate main function
-    list(REMOVE_ITEM TEST_SRC "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
+    # list(REMOVE_ITEM TEST_SRC "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
 
     list(LENGTH UTests_SRC UnitTests_LEN)
     list(LENGTH ITests_SRC IntegrationTests_LEN)
