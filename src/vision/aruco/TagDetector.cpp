@@ -77,6 +77,11 @@ TagDetector::TagDetector(std::shared_ptr<BasicCamera> pBasicCam,
 
     // Set max IPS of main thread.
     this->SetMainThreadIPSLimit(nDetectorMaxFPS);
+    // Name the OS thread after the camera it consumes, so gdb and htop can tell the
+    // detectors apart instead of showing every AutonomyThread under the process name. Linux
+    // truncates thread names to 15 characters, so keep only the distinguishing tail of the
+    // camera name (a ZED serial, or the end of a /dev path).
+    this->SetMainThreadName("TagDet" + m_szCameraName.substr(m_szCameraName.size() > 9 ? m_szCameraName.size() - 9 : 0));
 
     // Submit logger message.
     LOG_INFO(logging::g_qSharedLogger, "TagDetector created for camera at path/index: {}", m_szCameraName);
@@ -142,6 +147,11 @@ TagDetector::TagDetector(std::shared_ptr<ZEDCamera> pZEDCam,
 
     // Set max IPS of main thread.
     this->SetMainThreadIPSLimit(nDetectorMaxFPS);
+    // Name the OS thread after the camera it consumes, so gdb and htop can tell the
+    // detectors apart instead of showing every AutonomyThread under the process name. Linux
+    // truncates thread names to 15 characters, so keep only the distinguishing tail of the
+    // camera name (a ZED serial, or the end of a /dev path).
+    this->SetMainThreadName("TagDet" + m_szCameraName.substr(m_szCameraName.size() > 9 ? m_szCameraName.size() - 9 : 0));
 
     // Submit logger message.
     LOG_INFO(logging::g_qSharedLogger, "TagDetector created for camera: {}", m_szCameraName);
@@ -165,6 +175,210 @@ TagDetector::~TagDetector()
 }
 
 /******************************************************************************
+ * @brief Take this detector's read handles on the camera data it consumes. Runs
+ *      exactly once, on the first loop iteration. Holding these read handles for
+ *      the detector's lifetime is what tells the camera to keep retrieving and
+ *      publishing these data types; a type nobody holds a Reader on is never retrieved.
+ *
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
+ ******************************************************************************/
+void TagDetector::EnsureCameraReaders()
+{
+    // Take the read handles exactly once, no matter how many times the loop runs.
+    std::call_once(m_ocCameraReadersOnce,
+                   [this]()
+                   {
+                       // Check whether we are consuming from a ZED camera or a basic camera.
+                       if (m_bUsingZedCamera)
+                       {
+                           // Dynamic cast so we can reach the ZED specific publishers.
+                           std::shared_ptr<ZEDCamera> pZEDCamera = std::dynamic_pointer_cast<ZEDCamera>(m_pCamera);
+                           // Subscribe to whichever memory channel this detector was configured for.
+                           if (m_bUsingGpuMats)
+                           {
+                               // Take read handles on the GPU channels. Holding them is what makes the
+                               // camera retrieve these data types at all.
+                               m_rdCameraFrameGPU      = pZEDCamera->GetFrameGPUReader();
+                               m_rdCameraPointCloudGPU = pZEDCamera->GetPointCloudGPUReader();
+                           }
+                           else
+                           {
+                               // Take read handles on the CPU channels.
+                               m_rdCameraFrameCPU      = pZEDCamera->GetFrameCPUReader();
+                               m_rdCameraPointCloudCPU = pZEDCamera->GetPointCloudCPUReader();
+                           }
+                       }
+                       else
+                       {
+                           // Basic cameras publish a single BGRA frame channel and no point cloud.
+                           m_rdCameraFrameCPU = std::dynamic_pointer_cast<BasicCamera>(m_pCamera)->GetFrameReader();
+                       }
+                   });
+}
+
+/******************************************************************************
+ * @brief Load the newest published camera snapshots into this detector's working
+ *      frames. Each snapshot is loaded once into a local, so the data cannot change
+ *      underneath us while we read it. If the camera has not published a new frame
+ *      since the last detection pass, nothing is copied and false is returned so the
+ *      caller can skip an entire redundant pass.
+ *
+ * @return true - New frame data was loaded and detection should run.
+ * @return false - Nothing new to process; skip this detection pass.
+ *
+ *
+ * @author clayjay3 (claytonraycowen@gmail.com)
+ * @date 2026-07-24
+ ******************************************************************************/
+bool TagDetector::LoadLatestCameraFrames()
+{
+    // The sequence number of the frame snapshot we are about to process.
+    unsigned long long ullFrameSequence = 0;
+
+    // Release last pass's snapshots so their pooled slots go back to the camera immediately,
+    // rather than being pinned for a whole extra iteration.
+    m_pFrameSnapshot.reset();
+    m_pPointCloudSnapshot.reset();
+
+    // Check whether we are consuming from a ZED camera or a basic camera.
+    if (m_bUsingZedCamera)
+    {
+        // Check if the ZED camera is returning cv::cuda::GpuMat or cv::Mat.
+        if (m_bUsingGpuMats)
+        {
+            // Block until the camera publishes a point cloud this detector has not processed yet, instead of polling on
+            // a timer. The point cloud is the last channel a ZED camera publishes for a grab, so once it is here the
+            // frame from the same grab is too. The timeout stops a stalled or stopping camera from holding this loop.
+            pubsub::SharedSnapshot<cv::cuda::GpuMat> pCloudSnapshot =
+                m_rdCameraPointCloudGPU.WaitForNewer(m_ullLastProcessedCloudSequence, constants::DETECTOR_FRAME_WAIT_TIMEOUT);
+            pubsub::SharedSnapshot<cv::cuda::GpuMat> pFrameSnapshot = m_rdCameraFrameGPU.Get();
+            // Nothing new before the timeout.
+            if (pCloudSnapshot == nullptr)
+            {
+                // Count the skip so the short circuit can be verified, then bail out.
+                m_ullSkippedFrameCount.fetch_add(1, std::memory_order_relaxed);
+                return false;
+            }
+            // Never wait on this point cloud again, even if the pass is skipped below.
+            m_ullLastProcessedCloudSequence = pCloudSnapshot->ullSequence;
+            // Nothing has been published yet.
+            if (pFrameSnapshot == nullptr)
+            {
+                // Submit logger message.
+                LOG_WARNING(logging::g_qSharedLogger, "TagDetector unable to get point cloud or frame from ZEDCam!");
+                return false;
+            }
+            // Skip the pass entirely if the camera has not published a new frame.
+            ullFrameSequence = pFrameSnapshot->ullSequence;
+            if (ullFrameSequence == m_ullLastProcessedFrameSequence)
+            {
+                // Count the skip so the short circuit can be verified, then bail out.
+                m_ullSkippedFrameCount.fetch_add(1, std::memory_order_relaxed);
+                return false;
+            }
+            // The frame and the point cloud come from two independent channels, so the camera
+            // can publish a new grab in between the two loads above and hand us a frame from
+            // iteration N with a cloud from N+1. Geolocation indexes the cloud by pixel
+            // coordinates taken from the frame, so a one-grab mismatch is a real position
+            // error while the rover is moving. Skip the pass; the next one will match.
+            if (pFrameSnapshot->ullSourceSequence != pCloudSnapshot->ullSourceSequence)
+            {
+                // Count it as a skip and wait for a matched pair.
+                m_ullMismatchedGrabCount.fetch_add(1, std::memory_order_relaxed);
+                return false;
+            }
+            // Download from GPU memory. Done here, on this thread, off the camera's critical
+            // path. A download has to materialise host memory, so unlike the CPU path there is
+            // no way to avoid a copy here.
+            pFrameSnapshot->tData.download(m_cvFrame);
+            pCloudSnapshot->tData.download(m_cvPointCloud);
+            // Drop alpha channel.
+            cv::cvtColor(m_cvFrame, m_cvFrame, cv::COLOR_BGRA2BGR);
+        }
+        else
+        {
+            // Block until the camera publishes a point cloud this detector has not processed yet. See the GPU path above.
+            pubsub::SharedSnapshot<cv::Mat> pCloudSnapshot =
+                m_rdCameraPointCloudCPU.WaitForNewer(m_ullLastProcessedCloudSequence, constants::DETECTOR_FRAME_WAIT_TIMEOUT);
+            pubsub::SharedSnapshot<cv::Mat> pFrameSnapshot = m_rdCameraFrameCPU.Get();
+            // Nothing new before the timeout.
+            if (pCloudSnapshot == nullptr)
+            {
+                // Count the skip so the short circuit can be verified, then bail out.
+                m_ullSkippedFrameCount.fetch_add(1, std::memory_order_relaxed);
+                return false;
+            }
+            // Never wait on this point cloud again, even if the pass is skipped below.
+            m_ullLastProcessedCloudSequence = pCloudSnapshot->ullSequence;
+            // Nothing has been published yet.
+            if (pFrameSnapshot == nullptr)
+            {
+                // Submit logger message.
+                LOG_WARNING(logging::g_qSharedLogger, "TagDetector unable to get point cloud or regular frame from ZEDCam!");
+                return false;
+            }
+            // Skip the pass entirely if the camera has not published a new frame.
+            ullFrameSequence = pFrameSnapshot->ullSequence;
+            if (ullFrameSequence == m_ullLastProcessedFrameSequence)
+            {
+                // Count the skip so the short circuit can be verified, then bail out.
+                m_ullSkippedFrameCount.fetch_add(1, std::memory_order_relaxed);
+                return false;
+            }
+            // Reject a frame and cloud that came from different grabs. See the GPU path above.
+            if (pFrameSnapshot->ullSourceSequence != pCloudSnapshot->ullSourceSequence)
+            {
+                // Count it as a skip and wait for a matched pair.
+                m_ullMismatchedGrabCount.fetch_add(1, std::memory_order_relaxed);
+                return false;
+            }
+            // Hold the snapshots for the duration of the pass instead of deep copying them.
+            // They are immutable and reference counted, so the camera cannot recycle their
+            // pooled slots while we hold them - copying was duplicating a 3.5 MB frame and a
+            // 14 MB point cloud on every single pass for no benefit.
+            m_pFrameSnapshot      = pFrameSnapshot;
+            m_pPointCloudSnapshot = pCloudSnapshot;
+            // Point the working Mats at the snapshot buffers. cv::Mat assignment is a shallow
+            // reference, so this shares the pixels rather than copying them, and the snapshots
+            // above keep those pixels alive for the whole pass.
+            //
+            // These two Mats are therefore READ ONLY on this path. Never write through them
+            // in place - that would mutate a snapshot every other consumer is also reading.
+            // Detection clones into m_cvArucoProcFrame precisely so it has a buffer it owns.
+            m_cvFrame      = m_pFrameSnapshot->tData;
+            m_cvPointCloud = m_pPointCloudSnapshot->tData;
+        }
+    }
+    else
+    {
+        // Block until the camera publishes a frame this detector has not processed yet, instead of polling on a timer.
+        // The timeout stops a stalled or stopping camera from holding this loop.
+        pubsub::SharedSnapshot<cv::Mat> pFrameSnapshot = m_rdCameraFrameCPU.WaitForNewer(m_ullLastProcessedFrameSequence, constants::DETECTOR_FRAME_WAIT_TIMEOUT);
+        // Nothing new before the timeout.
+        if (pFrameSnapshot == nullptr)
+        {
+            // Count the skip so the short circuit can be verified, then bail out.
+            m_ullSkippedFrameCount.fetch_add(1, std::memory_order_relaxed);
+            return false;
+        }
+        // Store which frame this is.
+        ullFrameSequence = pFrameSnapshot->ullSequence;
+        // Hold the immutable snapshot rather than deep copying it, and point the working Mat
+        // at its buffer. Read only: see the note on the ZED CPU path above.
+        m_pFrameSnapshot = pFrameSnapshot;
+        m_cvFrame        = m_pFrameSnapshot->tData;
+    }
+
+    // Remember which frame we processed so the next pass can detect a repeat.
+    m_ullLastProcessedFrameSequence = ullFrameSequence;
+
+    // New data was loaded; detection should run.
+    return true;
+}
+
+/******************************************************************************
  * @brief This code will run continuously in a separate thread. New frames from
  *      the given camera are grabbed and the tags for the camera image are detected,
  *      filtered, and stored. Then any requests for the current tags are fulfilled.
@@ -184,23 +398,37 @@ void TagDetector::ThreadedContinuousCode()
             // Set camera opened toggle.
             m_bCameraIsOpened = false;
 
-            // If camera's not open on first iteration of thread, it's probably not present, so stop.
-            if (this->GetThreadState() == AutonomyThreadState::eStarting)
+            // This thread NEVER stops itself because its camera is not ready. It idles until the
+            // camera reports open, so startup ordering does not matter and a camera that connects
+            // late (or reconnects after a dropout) is picked up automatically. Only RequestStop()
+            // from the owner ends this thread.
+            if (m_bLastKnownCameraOpenState)
             {
-                // Shutdown threads for this ZEDCam.
-                this->RequestStop();
+                // Remember the new state so we log the transition exactly once.
+                m_bLastKnownCameraOpenState = false;
 
                 // Submit logger message.
-                LOG_CRITICAL(logging::g_qSharedLogger,
-                             "TagDetector start was attempted for ZED camera with serial number {}, but camera never properly opened or it has been closed/rebooted! "
-                             "This tag detector will now stop.",
-                             std::dynamic_pointer_cast<ZEDCamera>(m_pCamera)->GetCameraSerial());
+                LOG_WARNING(logging::g_qSharedLogger,
+                            "TagDetector for ZED camera with serial number {} is waiting for its camera to open. Detection is paused until it does.",
+                            std::dynamic_pointer_cast<ZEDCamera>(m_pCamera)->GetCameraSerial());
             }
         }
         else
         {
             // Set camera opened toggle.
             m_bCameraIsOpened = true;
+
+            // Log the not-ready -> ready transition exactly once.
+            if (!m_bLastKnownCameraOpenState)
+            {
+                // Remember the new state so the recovery is reported a single time.
+                m_bLastKnownCameraOpenState = true;
+
+                // Submit logger message.
+                LOG_INFO(logging::g_qSharedLogger,
+                         "TagDetector for ZED camera with serial number {} now has an open camera. Resuming detection.",
+                         std::dynamic_pointer_cast<ZEDCamera>(m_pCamera)->GetCameraSerial());
+            }
         }
     }
     else
@@ -211,73 +439,52 @@ void TagDetector::ThreadedContinuousCode()
             // Set camera opened toggle.
             m_bCameraIsOpened = false;
 
-            // If camera's not open on first iteration of thread, it's probably not present, so stop.
-            if (this->GetThreadState() == AutonomyThreadState::eStarting)
+            // This thread NEVER stops itself because its camera is not ready. It idles until the
+            // camera reports open, so startup ordering does not matter and a camera that connects
+            // late (or reconnects after a dropout) is picked up automatically. Only RequestStop()
+            // from the owner ends this thread.
+            if (m_bLastKnownCameraOpenState)
             {
-                // Shutdown threads for this BasicCam.
-                this->RequestStop();
+                // Remember the new state so we log the transition exactly once.
+                m_bLastKnownCameraOpenState = false;
 
                 // Submit logger message.
-                LOG_CRITICAL(logging::g_qSharedLogger,
-                             "TagDetector start was attempted for BasicCam at {}, but camera never properly opened or it has become disconnected!",
-                             std::dynamic_pointer_cast<BasicCamera>(m_pCamera)->GetCameraLocation());
+                LOG_WARNING(logging::g_qSharedLogger,
+                            "TagDetector for BasicCam at {} is waiting for its camera to open. Detection is paused until it does.",
+                            std::dynamic_pointer_cast<BasicCamera>(m_pCamera)->GetCameraLocation());
             }
         }
         else
         {
             // Set camera opened toggle.
             m_bCameraIsOpened = true;
+
+            // Log the not-ready -> ready transition exactly once.
+            if (!m_bLastKnownCameraOpenState)
+            {
+                // Remember the new state so the recovery is reported a single time.
+                m_bLastKnownCameraOpenState = true;
+
+                // Submit logger message.
+                LOG_INFO(logging::g_qSharedLogger,
+                         "TagDetector for BasicCam at {} now has an open camera. Resuming detection.",
+                         std::dynamic_pointer_cast<BasicCamera>(m_pCamera)->GetCameraLocation());
+            }
         }
     }
 
     // Check if camera is opened.
     if (m_bCameraIsOpened)
     {
-        // Create future for indicating when the frame has been copied.
-        std::future<bool> fuPointCloudCopyStatus;
-        std::future<bool> fuRegularFrameCopyStatus;
-        bool bRequestingPointCloud = false;
+        // Register demand for the camera data we consume (once, on the first iteration).
+        this->EnsureCameraReaders();
 
-        // Check if the camera is setup to use CPU or GPU mats.
-        if (m_bUsingZedCamera)
+        // Wait briefly for camera data this detector has not processed yet. Returns false if nothing
+        // usable arrived, in which case we skip this pass rather than redoing work on an identical frame.
+        if (!this->LoadLatestCameraFrames())
         {
-            bRequestingPointCloud = true;
-            // Check if the ZED camera is returning cv::cuda::GpuMat or cv:Mat.
-            if (m_bUsingGpuMats)
-            {
-                // Grabs point cloud from ZEDCam. Dynamic casts Camera to ZEDCamera* so we can use ZEDCam methods.
-                fuPointCloudCopyStatus = std::dynamic_pointer_cast<ZEDCamera>(m_pCamera)->RequestPointCloudCopy(m_cvGPUPointCloud);
-                // Get the regular RGB image from the camera.
-                fuRegularFrameCopyStatus = std::dynamic_pointer_cast<ZEDCamera>(m_pCamera)->RequestFrameCopy(m_cvGPUFrame);
-            }
-            else
-            {
-                // Grabs point cloud from ZEDCam.
-                fuPointCloudCopyStatus   = std::dynamic_pointer_cast<ZEDCamera>(m_pCamera)->RequestPointCloudCopy(m_cvPointCloud);
-                fuRegularFrameCopyStatus = std::dynamic_pointer_cast<ZEDCamera>(m_pCamera)->RequestFrameCopy(m_cvFrame);
-            }
-        }
-        else
-        {
-            // Grab frames from camera.
-            fuRegularFrameCopyStatus = std::dynamic_pointer_cast<BasicCamera>(m_pCamera)->RequestFrameCopy(m_cvFrame);
-        }
-
-        // Safe polling wrapper to prevent deadlocks.
-        bool bCloudReady = !bRequestingPointCloud;    // True by default if we don't need a point cloud
-        bool bFrameReady = false;
-
-        // Keep polling as long as the thread hasn't been asked to stop
-        while (this->GetThreadState() == AutonomyThreadState::eRunning)
-        {
-            if (!bCloudReady && fuPointCloudCopyStatus.wait_for(std::chrono::milliseconds(10)) == std::future_status::ready)
-                bCloudReady = true;
-
-            if (!bFrameReady && fuRegularFrameCopyStatus.wait_for(std::chrono::milliseconds(10)) == std::future_status::ready)
-                bFrameReady = true;
-
-            if (bCloudReady && bFrameReady)
-                break;
+            // Nothing new from the camera; skip this pass.
+            return;
         }
 
         // If the thread is shutting down, break out of the loop gracefully
@@ -286,43 +493,10 @@ void TagDetector::ThreadedContinuousCode()
             return;
         }
 
-        // Process the retrieved frames
-        if (m_bUsingZedCamera)
-        {
-            if (m_bUsingGpuMats)
-            {
-                if (fuPointCloudCopyStatus.get() && fuRegularFrameCopyStatus.get())
-                {
-                    // Download mat from GPU memory.
-                    m_cvGPUPointCloud.download(m_cvPointCloud);
-                    m_cvGPUFrame.download(m_cvFrame);
-                    // Drop alpha channel.
-                    cv::cvtColor(m_cvFrame, m_cvFrame, cv::COLOR_BGRA2BGR);
-                }
-                else
-                {
-                    LOG_WARNING(logging::g_qSharedLogger, "TagDetector unable to get point cloud or frame from ZEDCam!");
-                }
-            }
-            else
-            {
-                if (!fuPointCloudCopyStatus.get())
-                    LOG_WARNING(logging::g_qSharedLogger, "TagDetector unable to get point cloud from ZEDCam!");
-                if (!fuRegularFrameCopyStatus.get())
-                    LOG_WARNING(logging::g_qSharedLogger, "TagDetector unable to get regular frame from ZEDCam!");
-            }
-        }
-        else
-        {
-            if (!fuRegularFrameCopyStatus.get())
-            {
-                LOG_WARNING(logging::g_qSharedLogger, "TagDetector unable to get RGB image from BasicCam!");
-            }
-        }
-
         /////////////////////////////////////////
         // Actual detection logic goes here.
         /////////////////////////////////////////
+
         // Check if the frame is empty.
         if (m_cvFrame.empty())
         {
@@ -348,12 +522,18 @@ void TagDetector::ThreadedContinuousCode()
         // Check if torch detection if turned on.
         if (m_bTorchEnabled)
         {
-            // Detect tags in the image.
-            std::vector<tagdetectutils::ArucoTag> vNewTorchTags =
-                torchtag::Detect(m_cvArucoProcFrame, *m_pTorchDetector, m_fTorchMinObjectConfidence, m_fTorchNMSThreshold);
+            // Atomically load the model shared_ptr into a local so a concurrent InitTorchDetection()
+            // swap can't invalidate it mid-inference (the local keeps the old model alive).
+            std::shared_ptr<yolomodel::pytorch::PyTorchInterpreter> pTorchDetector = m_pTorchDetector.load(std::memory_order_acquire);
+            if (pTorchDetector != nullptr)
+            {
+                // Detect tags in the image.
+                std::vector<tagdetectutils::ArucoTag> vNewTorchTags =
+                    torchtag::Detect(m_cvArucoProcFrame, *pTorchDetector, m_fTorchMinObjectConfidence, m_fTorchNMSThreshold);
 
-            // Add Torch tags to the list of newly detected tags.
-            m_vNewlyDetectedTags.insert(m_vNewlyDetectedTags.end(), vNewTorchTags.begin(), vNewTorchTags.end());
+                // Add Torch tags to the list of newly detected tags.
+                m_vNewlyDetectedTags.insert(m_vNewlyDetectedTags.end(), vNewTorchTags.begin(), vNewTorchTags.end());
+            }
         }
 
         // Set the FOV of the camera in the tag structs for this detector's camera.
@@ -378,190 +558,53 @@ void TagDetector::ThreadedContinuousCode()
             m_cvLastGoodDetectionOverlayFrame = m_cvArucoProcFrame.clone();
         }
         /////////////////////////////////////////////////////////////////////////////////////
-    }
 
-    // Acquire a shared_lock on the detected tags copy queue.
-    std::shared_lock<std::shared_mutex> lkSchedulers(m_muPoolScheduleMutex);
-    // Check if the detected tag copy queue is empty.
-    if (!m_qDetectionOverlayFramesCopySchedule.empty() || !m_qDetectedArucoTagCopySchedule.empty())
-    {
-        size_t siQueueLength = m_qDetectionOverlayFramesCopySchedule.size() + m_qDetectedArucoTagCopySchedule.size();
-        // Start the thread pool to store multiple copies of the detected tags to the requesting threads
-        this->RunDetachedPool(siQueueLength, m_nNumDetectedTagsRetrievalThreads);
-        // Wait for thread pool to finish.
-        this->JoinPool();
-        // Release lock on frame copy queue.
-        lkSchedulers.unlock();
-    }
-}
-
-/******************************************************************************
- * @brief This method holds the code that is ran in the thread pool started by
- *      the ThreadedLinearCode() method. It copies the data from the different
- *      data objects to references of the same type stored in a queue filled by the
- *      Request methods.
- *
- *
- * @author clayjay3 (claytonraycowen@gmail.com)
- * @date 2023-10-08
- ******************************************************************************/
-void TagDetector::PooledLinearCode()
-{
-    /////////////////////////////
-    //  Detection Overlay Frame queue.
-    /////////////////////////////
-    // Acquire sole writing access to the detectedTagCopySchedule.
-    std::unique_lock<std::shared_mutex> lkTagOverlayFrameQueue(m_muDetectionOverlayCopyMutex);
-    // Check if there are unfulfilled requests.
-    if (!m_qDetectionOverlayFramesCopySchedule.empty())
-    {
-        // Get frame container out of queue.
-        containers::FrameFetchContainer<cv::Mat> stContainer = m_qDetectionOverlayFramesCopySchedule.front();
-        // Pop out of queue.
-        m_qDetectionOverlayFramesCopySchedule.pop();
-        // Release lock.
-        lkTagOverlayFrameQueue.unlock();
-
-        // Check which frame we should copy.
-        switch (stContainer.eFrameType)
+        // Publish the freshly computed outputs to any subscribed consumers (deep copy once each).
+        // Detection overlay frame.
+        if (m_pubDetectionOverlay.HasReaders())
         {
-            case PIXEL_FORMATS::eArucoDetection: *stContainer.pFrame = m_cvArucoProcFrame.clone(); break;
-            default: *stContainer.pFrame = m_cvArucoProcFrame.clone(); break;
+            // Deep copy the overlay into a pooled snapshot and publish.
+            std::shared_ptr<pubsub::Snapshot<cv::Mat>> pSlot = m_pubDetectionOverlay.Acquire();
+            m_cvArucoProcFrame.copyTo(pSlot->tData);
+            m_pubDetectionOverlay.Publish(std::move(pSlot));
         }
-
-        // Signal future that the frame has been successfully retrieved.
-        stContainer.pCopiedFrameStatus->set_value(true);
-    }
-
-    /////////////////////////////
-    //  Last Good Detection Overlay Frame queue.
-    /////////////////////////////
-    // Acquire sole writing access to the detectedTagCopySchedule.
-    std::unique_lock<std::shared_mutex> lkLastGoodDetectionOverlayFrameQueue(m_muLastGoodDetectionOverlayCopyMutex);
-    // Check if there are unfulfilled requests.
-    if (!m_qLastGoodDetectionOverlayFramesCopySchedule.empty())
-    {
-        // Get frame container out of queue.
-        containers::FrameFetchContainer<cv::Mat> stContainer = m_qLastGoodDetectionOverlayFramesCopySchedule.front();
-        // Pop out of queue.
-        m_qLastGoodDetectionOverlayFramesCopySchedule.pop();
-        // Release lock.
-        lkLastGoodDetectionOverlayFrameQueue.unlock();
-
-        // Check which frame we should copy.
-        switch (stContainer.eFrameType)
+        // Last good detection overlay frame.
+        if (m_pubLastGoodOverlay.HasReaders())
         {
-            case PIXEL_FORMATS::eArucoDetection: *stContainer.pFrame = m_cvLastGoodDetectionOverlayFrame.clone(); break;
-            default: *stContainer.pFrame = m_cvLastGoodDetectionOverlayFrame.clone(); break;
+            // Deep copy the last-good overlay into a pooled snapshot and publish.
+            std::shared_ptr<pubsub::Snapshot<cv::Mat>> pSlot = m_pubLastGoodOverlay.Acquire();
+            m_cvLastGoodDetectionOverlayFrame.copyTo(pSlot->tData);
+            m_pubLastGoodOverlay.Publish(std::move(pSlot));
         }
-
-        // Signal future that the frame has been successfully retrieved.
-        stContainer.pCopiedFrameStatus->set_value(true);
-    }
-
-    /////////////////////////////
-    //  ArucoTag queue.
-    /////////////////////////////
-    // Acquire sole writing access to the detectedTagCopySchedule.
-    std::unique_lock<std::shared_mutex> lkArucoTagQueue(m_muArucoDataCopyMutex);
-    // Check if there are unfulfilled requests.
-    if (!m_qDetectedArucoTagCopySchedule.empty())
-    {
-        // Get frame container out of queue.
-        containers::DataFetchContainer<std::vector<tagdetectutils::ArucoTag>> stContainer = m_qDetectedArucoTagCopySchedule.front();
-        // Pop out of queue.
-        m_qDetectedArucoTagCopySchedule.pop();
-        // Release lock.
-        lkArucoTagQueue.unlock();
-
-        // Copy the detected tags to the target location
-        *stContainer.pData = m_vDetectedArucoTags;
-
-        // Signal future that the frame has been successfully retrieved.
-        stContainer.pCopiedDataStatus->set_value(true);
+        // Detected aruco tags. Published unconditionally rather than gated on demand: the tags are
+        // already computed by the pass above, so publishing costs only a small vector copy, and
+        // consumers reached through free functions (statemachine::LoadDetectedTags) have nowhere
+        // natural to hold a Reader.
+        {
+            // Copy the tags, then deep-copy each shared bounding box so the published snapshot is
+            // truly immutable (ArucoTag::operator= only shallow-copies pBoundingBox, which the
+            // tracker also holds and mutates).
+            std::shared_ptr<pubsub::Snapshot<std::vector<tagdetectutils::ArucoTag>>> pSlot = m_pubDetectedTags.Acquire();
+            pSlot->tData                                                                   = m_vDetectedArucoTags;
+            for (tagdetectutils::ArucoTag& stTag : pSlot->tData)
+            {
+                // Give this snapshot its own bounding box instance.
+                stTag.pBoundingBox = std::make_shared<cv::Rect2d>(*stTag.pBoundingBox);
+            }
+            m_pubDetectedTags.Publish(std::move(pSlot));
+        }
     }
 }
 
 /******************************************************************************
- * @brief Request a copy of a frame containing the tag detection overlays from the
- *      aruco and torch library.
- *
- * @param cvFrame - The frame to copy the detection overlay image to.
- * @return std::future<bool> - The future that should be waited on before using the passed in frame.
- *                      Future will be true or false based on whether or not the frame was successfully retrieved.
+ * @brief Not used. Detected tags and overlay frames are handed to consumers by the
+ *      publish-latest mechanism in ThreadedContinuousCode(); no per-consumer fan-out
+ *      work remains.
  *
  * @author clayjay3 (claytonraycowen@gmail.com)
- * @date 2023-10-11
+ * @date 2026-07-24
  ******************************************************************************/
-std::future<bool> TagDetector::RequestDetectionOverlayFrame(cv::Mat& cvFrame)
-{
-    // Assemble the DataFetchContainer.
-    containers::FrameFetchContainer<cv::Mat> stContainer(cvFrame, PIXEL_FORMATS::eArucoDetection);
-
-    // Acquire lock on pool copy queue.
-    std::unique_lock<std::shared_mutex> lkScheduler(m_muPoolScheduleMutex);
-    // Append frame fetch container to the schedule queue.
-    m_qDetectionOverlayFramesCopySchedule.push(stContainer);
-    // Release lock on the frame schedule queue.
-    lkScheduler.unlock();
-
-    // Return the future from the promise stored in the container.
-    return stContainer.pCopiedFrameStatus->get_future();
-}
-
-/******************************************************************************
- * @brief Request a copy of a frame containing the last good tag detection overlays from the
- *      aruco and torch library.
- *
- * @param cvFrame - The frame to copy the detection overlay image to.
- * @return std::future<bool> - The future that should be waited on before using the passed in frame.
- *                      Future will be true or false based on whether or not the frame was successfully retrieved.
- *
- * @author clayjay3 (claytonraycowen@gmail.com)
- * @date 2023-10-11
- ******************************************************************************/
-std::future<bool> TagDetector::RequestLastGoodOverlayFrame(cv::Mat& cvFrame)
-{
-    // Assemble the DataFetchContainer.
-    containers::FrameFetchContainer<cv::Mat> stContainer(cvFrame, PIXEL_FORMATS::eArucoDetection);
-
-    // Acquire lock on pool copy queue.
-    std::unique_lock<std::shared_mutex> lkScheduler(m_muPoolScheduleMutex);
-    // Append frame fetch container to the schedule queue.
-    m_qLastGoodDetectionOverlayFramesCopySchedule.push(stContainer);
-    // Release lock on the frame schedule queue.
-    lkScheduler.unlock();
-
-    // Return the future from the promise stored in the container.
-    return stContainer.pCopiedFrameStatus->get_future();
-}
-
-/******************************************************************************
- * @brief Request the most up to date vector of detected tags from OpenCV's Aruco
- *      algorithm.
- *
- * @param vArucoTags - The vector the detected aruco tags will be saved to.
- * @return std::future<bool> - The future that should be waited on before using the passed in tag vector.
- *                      Future will be true or false based on whether or not the tags were successfully retrieved.
- *
- * @author clayjay3 (claytonraycowen@gmail.com)
- * @date 2023-10-07
- ******************************************************************************/
-std::future<bool> TagDetector::RequestDetectedArucoTags(std::vector<tagdetectutils::ArucoTag>& vArucoTags)
-{
-    // Assemble the DataFetchContainer.
-    containers::DataFetchContainer<std::vector<tagdetectutils::ArucoTag>> stContainer(vArucoTags);
-
-    // Acquire lock on pool copy queue.
-    std::unique_lock<std::shared_mutex> lkScheduler(m_muPoolScheduleMutex);
-    // Append detected tag fetch container to the schedule queue.
-    m_qDetectedArucoTagCopySchedule.push(stContainer);
-    // Release lock on the frame schedule queue.
-    lkScheduler.unlock();
-
-    // Return the future from the promise stored in the container.
-    return stContainer.pCopiedDataStatus->get_future();
-}
+void TagDetector::PooledLinearCode() {}
 
 /******************************************************************************
  * @brief Attempt to open the next available Torch hardware and load model at the given
@@ -578,11 +621,13 @@ std::future<bool> TagDetector::RequestDetectedArucoTags(std::vector<tagdetectuti
 bool TagDetector::InitTorchDetection(const std::string& szModelPath, yolomodel::pytorch::PyTorchInterpreter::HardwareDevices eDevice)
 {
     // Initialize a new YOLOModel object.
-    m_pTorchDetector = std::make_shared<yolomodel::pytorch::PyTorchInterpreter>(szModelPath, eDevice);
+    std::shared_ptr<yolomodel::pytorch::PyTorchInterpreter> pNewDetector = std::make_shared<yolomodel::pytorch::PyTorchInterpreter>(szModelPath, eDevice);
 
     // Check if device/model was opened without issue.
-    if (m_pTorchDetector->IsReadyForInference())
+    if (pNewDetector->IsReadyForInference())
     {
+        // Atomically publish the ready model so the producer thread sees it without a race.
+        m_pTorchDetector.store(pNewDetector, std::memory_order_release);
         // Update member variable.
         m_bTorchInitialized = true;
         // Return status.

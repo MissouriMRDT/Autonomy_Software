@@ -69,6 +69,11 @@ VisualizationHandler::VisualizationHandler(int nPort)
  ******************************************************************************/
 VisualizationHandler::~VisualizationHandler()
 {
+    // Stop and join the thread before tearing down anything it uses. The base class destructor
+    // also waits for it, but by then this class's members are already destroyed.
+    this->RequestStop();
+    this->Join();
+
     // Stop Web Server.
     m_pWebServer.reset();
 }
