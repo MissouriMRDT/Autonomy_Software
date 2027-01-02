@@ -72,8 +72,6 @@ namespace constants
     // RoveComm constants.
     extern const int ROVECOMM_OUTGOING_UDP_PORT;
     extern const int ROVECOMM_OUTGOING_TCP_PORT;
-    extern const int ROVECOMM_INCOMING_UDP_PORT;
-    extern const int ROVECOMM_INCOMING_TCP_PORT;
     extern const std::string ROVECOMM_TCP_INTERFACE_IP;
 
     ///////////////////////////////////////////////////////////////////////////
