@@ -16,6 +16,7 @@
 
 /// \cond
 #include <chrono>
+#include <cstddef>
 #include <opencv2/opencv.hpp>
 #include <quill/core/LogLevel.h>
 #include <sl/Camera.hpp>
