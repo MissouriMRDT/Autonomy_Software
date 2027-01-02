@@ -237,3 +237,31 @@ TEST_F(DifferentialDriveTests, CurvatureDriveSquareInputs)
         EXPECT_NEAR(aRightSpeedOutput[nIter], stDriveOutput.dRightDrivePower, 0.02);    // Right output check.
     }
 }
+
+/******************************************************************************
+ * @brief Test DifferentialDrive CurvatureDrive reverse turn-in-place threshold.
+ *
+ * @author shiwng
+ * @date 2026-12-30
+ ******************************************************************************/
+TEST_F(DifferentialDriveTests, CurvatureDriveReverseTurnInPlace)
+{
+    // Create array for storing input and expect output values.
+    const int nTestValuesLength                       = 6;
+    const double aSpeedInput[nTestValuesLength]       = {-0.5, -0.5, -0.5, -0.06, -0.05, 0.5};
+    const double aRotationInput[nTestValuesLength]    = {0.5, -0.5, 0.5, 0.5, 0.5, 0.5};
+    const bool aSquareInputsInput[nTestValuesLength]  = {false, false, true, false, false, false};
+    const double aLeftSpeedOutput[nTestValuesLength]  = {-0.25, -0.75, -0.1875, -0.03, 0.45, 0.75};
+    const double aRightSpeedOutput[nTestValuesLength] = {-0.75, -0.25, -0.3125, -0.09, -0.55, 0.25};
+
+    // Loop through each value and compare inputs and outputs.
+    for (int nIter = 0; nIter < nTestValuesLength; ++nIter)
+    {
+        // Calculate drive powers.
+        diffdrive::DrivePowers stDriveOutput = diffdrive::CalculateCurvatureDrive(aSpeedInput[nIter], aRotationInput[nIter], true, aSquareInputsInput[nIter]);
+
+        // Check that the expected output values were calculated.
+        EXPECT_NEAR(aLeftSpeedOutput[nIter], stDriveOutput.dLeftDrivePower, 0.0001);      // Left output check.
+        EXPECT_NEAR(aRightSpeedOutput[nIter], stDriveOutput.dRightDrivePower, 0.0001);    // Right output check.
+    }
+}

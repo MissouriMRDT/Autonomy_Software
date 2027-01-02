@@ -186,7 +186,7 @@ namespace diffdrive
         }
 
         // Check if turn-in-place is allowed.
-        if (bAllowTurnInPlace && dSpeed <= 0.05)
+        if (bAllowTurnInPlace && std::abs(dSpeed) <= 0.05)
         {
             // Differential drive inverse kinematics for curvature drive with turn while stopped.
             dLeftSpeed  = dSpeed + dRotation;
