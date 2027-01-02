@@ -33,7 +33,6 @@
 #include <atomic>
 #include <deque>
 #include <functional>
-#include <future>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -71,14 +70,6 @@ class StateMachineHandler : private AutonomyThread<void>
                 }
         };
 
-        struct PendingImuRequest
-        {
-                std::mutex mu;
-                std::shared_ptr<sl::SensorsData> pBuf;
-                std::future<bool> fuPending;
-                statemachine::v2::PoseEstimator::ImuSample stLatest{};
-        };
-
         struct InjectRequest
         {
                 bool bAstronautSubState = false;
@@ -86,9 +77,12 @@ class StateMachineHandler : private AutonomyThread<void>
         };
 
         std::shared_ptr<ZEDCamera> m_pMainCam;
+        // Persistent demand for the main camera's sensor data. The camera only calls into the SDK
+        // for sensor data while a Reader is alive, so this handler holds one for its
+        // lifetime and reads the newest snapshot with a non-blocking Get().
+        pubsub::Reader<sl::SensorsData> m_rdMainCamSensors;
         std::shared_ptr<CallbackGuard> m_pCallbackGuard;
         std::vector<rovecomm::CallbackHandle> m_vRoveCommCallbacks;
-        PendingImuRequest m_stImuSlot;
 
         statemachine::v2::SteadyClock m_Clock;
         std::unique_ptr<statemachine::v2::PoseEstimator> m_pPoseEstimator;

@@ -184,21 +184,9 @@ namespace statemachine
                 // Send multimedia command to update state display.
                 globals::g_pMultimediaBoard->SendLightingState(MultimediaBoard::MultimediaBoardLightingState::eReachedGoal);
 
-                // Loop through the detectors vector and find which ones UUID matches the winning tag's UUID.
-                // If a match is found, request the snapshot from that detector and save it to disk with a unique filename.
-                cv::Mat cvSnapshot;
-                for (const std::shared_ptr<ObjectDetector>& pObjectDetector : m_vObjectDetectors)
-                {
-                    if (pObjectDetector->GetThreadUUID() == m_stBestObject.szDetectorUUID)
-                    {
-                        std::future<bool> fuFrame = pObjectDetector->RequestLastGoodDetectionOverlayFrame(cvSnapshot);
-                        if (!fuFrame.get())
-                        {
-                            LOG_WARNING(logging::g_qSharedLogger, "VerifyingObjectState: Failed to request detection overlay frame.");
-                        }
-                        break;
-                    }
-                }
+                // Get the last good overlay from the detector that found the winning detection and save it to disk with
+                // a unique filename. The ObjectDetectionHandler holds the Reader that keeps those overlays published.
+                cv::Mat cvSnapshot = globals::g_pObjectDetectionHandler->GetLastGoodOverlayFrameForDetector(m_stBestObject.szDetectorUUID);
 
                 // Check if the snapshot is empty.
                 if (!cvSnapshot.empty())

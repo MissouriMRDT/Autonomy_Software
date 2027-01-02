@@ -162,6 +162,12 @@ StateMachineHandler::StateMachineHandler() :
     if (globals::g_pCameraHandler != nullptr)
     {
         m_pMainCam = globals::g_pCameraHandler->GetZED(CameraHandler::ZEDCamName::eHeadMainCam);
+        if (m_pMainCam != nullptr)
+        {
+            // Register demand for the main camera's sensor data so the camera keeps retrieving and
+            // publishing it for PoseEstimator below.
+            m_rdMainCamSensors = m_pMainCam->GetSensorsReader();
+        }
     }
 
     m_pPoseEstimator = std::make_unique<statemachine::v2::PoseEstimator>(
@@ -183,39 +189,17 @@ StateMachineHandler::StateMachineHandler() :
         {
             if (m_pMainCam == nullptr || !m_pMainCam->GetCameraIsOpen())
             {
-                std::lock_guard<std::mutex> lk(m_stImuSlot.mu);
-                m_stImuSlot.stLatest  = {};
-                m_stImuSlot.fuPending = {};
-                m_stImuSlot.pBuf.reset();
                 return {};
             }
-            // Heap-backed non-blocking request slot avoids stack use-after-return on slow ZED frames.
-            std::lock_guard<std::mutex> lk(m_stImuSlot.mu);
-            if (m_stImuSlot.fuPending.valid() && m_stImuSlot.fuPending.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready)
+            const pubsub::SharedSnapshot<sl::SensorsData> pSensorSnapshot = m_rdMainCamSensors.Get();
+            if (!pubsub::IsFresh<sl::SensorsData>(pSensorSnapshot, constants::SNAPSHOT_MAX_AGE))
             {
-                if (m_stImuSlot.fuPending.get() && m_stImuSlot.pBuf != nullptr)
-                {
-                    // LEFT_HANDED_Y_UP: X = pitch, Y = yaw, Z = roll (matches DriveBoard.cpp:306-308).
-                    const auto vEuler                  = m_stImuSlot.pBuf->imu.pose.getEulerAngles(false);
-                    m_stImuSlot.stLatest.bFreshSample  = true;
-                    m_stImuSlot.stLatest.dPitchDeg     = vEuler.x;
-                    m_stImuSlot.stLatest.dYawDeg       = vEuler.y;
-                    m_stImuSlot.stLatest.dRollDeg      = vEuler.z;
-                    m_stImuSlot.stLatest.dTimestampSec = m_Clock.NowSeconds();
-                }
-                else
-                {
-                    m_stImuSlot.stLatest.bFreshSample = false;
-                }
-                m_stImuSlot.pBuf.reset();
+                return {true, false, 0.0, 0.0, 0.0, 0.0};
             }
-            if (!m_stImuSlot.fuPending.valid())
-            {
-                m_stImuSlot.pBuf      = std::make_shared<sl::SensorsData>();
-                m_stImuSlot.fuPending = m_pMainCam->RequestSensorsCopy(m_stImuSlot.pBuf);
-            }
-            m_stImuSlot.stLatest.bZedOpen = true;
-            return m_stImuSlot.stLatest;
+            // LEFT_HANDED_Y_UP: X = pitch, Y = yaw, Z = roll (matches DriveBoard.cpp).
+            const auto vEuler       = pSensorSnapshot->tData.imu.pose.getEulerAngles(false);
+            const double dSampleSec = std::chrono::duration_cast<std::chrono::duration<double>>(pSensorSnapshot->tmPublished.time_since_epoch()).count();
+            return {true, true, vEuler.y, vEuler.z, vEuler.x, dSampleSec};
         });
 
     m_pAutoheadDriver = std::make_unique<statemachine::v2::AutoheadDriver>(m_Clock, network::g_pRoveCommUDPNode);
@@ -243,6 +227,8 @@ StateMachineHandler::StateMachineHandler() :
     }
 
     this->SetMainThreadIPSLimit(constants::STATEMACHINE_MAX_IPS);
+    // Name the OS thread so debuggers and system tools (gdb, htop) can identify it.
+    this->SetMainThreadName("StateMachine");
 }
 
 StateMachineHandler::~StateMachineHandler()

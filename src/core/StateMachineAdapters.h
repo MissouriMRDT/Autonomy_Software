@@ -19,7 +19,6 @@
 #include <atomic>
 #include <cstdint>
 #include <deque>
-#include <future>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -60,22 +59,8 @@ namespace statemachine::v2
             static std::string SanitizeOverlayTag(const std::string& szTag);
 
         private:
-            // Heap-backed non-blocking request slot preventing stack use-after-return on async worker timeouts.
-            struct TagSnapshotSlot
-            {
-                    mutable std::mutex mu;
-                    std::shared_ptr<std::vector<tagdetectutils::ArucoTag>> pPendingBuf;
-                    std::future<bool> fuPending;
-                    std::vector<tagdetectutils::ArucoTag> vLatest;
-                    uint64_t ullFrameSeq = 0;
-            };
-
-            static MarkerDetection FindBestInSlot(const std::shared_ptr<TagDetector>& pDetector, TagSnapshotSlot& rSlot, std::atomic<uint64_t>& rSharedSeq, int nTagId);
-
             TagDetectionHandler* m_pTagHandler;
             CameraHandler* m_pCameraHandler;
-            mutable std::atomic<uint64_t> m_ullSharedFrameSeq{0};
-            mutable TagSnapshotSlot m_stFrontSlot;
             std::atomic<bool> m_bDownwardCameraOpen{false};
     };
 

@@ -12,7 +12,6 @@
 /// \cond
 #include <RoveComm/RoveCommManifest.h>
 #include <cctype>
-#include <chrono>
 #include <cmath>
 #include <limits>
 #include <opencv2/imgcodecs.hpp>
@@ -72,41 +71,6 @@ namespace statemachine::v2
         return stBest;
     }
 
-    IPerceptionService::MarkerDetection PerceptionServiceAdapter::FindBestInSlot(const std::shared_ptr<TagDetector>& pDetector,
-                                                                                 TagSnapshotSlot& rSlot,
-                                                                                 std::atomic<uint64_t>& rSharedSeq,
-                                                                                 int nTagId)
-    {
-        if (pDetector == nullptr || !pDetector->GetIsReady())
-        {
-            return {};
-        }
-
-        std::vector<tagdetectutils::ArucoTag> vTags;
-        uint64_t ullFrameSeq = 0;
-        {
-            std::lock_guard<std::mutex> lk(rSlot.mu);
-            if (rSlot.fuPending.valid() && rSlot.fuPending.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready)
-            {
-                if (rSlot.fuPending.get() && rSlot.pPendingBuf != nullptr)
-                {
-                    rSlot.vLatest     = std::move(*rSlot.pPendingBuf);
-                    rSlot.ullFrameSeq = rSharedSeq.fetch_add(1, std::memory_order_relaxed) + 1;
-                }
-                rSlot.pPendingBuf.reset();
-            }
-            if (!rSlot.fuPending.valid())
-            {
-                rSlot.pPendingBuf = std::make_shared<std::vector<tagdetectutils::ArucoTag>>();
-                rSlot.fuPending   = pDetector->RequestDetectedArucoTags(rSlot.pPendingBuf);
-            }
-            vTags       = rSlot.vLatest;
-            ullFrameSeq = rSlot.ullFrameSeq;
-        }
-
-        return SelectBestMarker(vTags, nTagId, ullFrameSeq);
-    }
-
     IPerceptionService::MarkerDetection PerceptionServiceAdapter::GetBestTargetMarker(int nTagId) const
     {
         if (m_pTagHandler == nullptr)
@@ -114,7 +78,19 @@ namespace statemachine::v2
             return {};
         }
 
-        return FindBestInSlot(m_pTagHandler->GetTagDetector(TagDetectionHandler::TagDetectors::eHeadMainCam), m_stFrontSlot, m_ullSharedFrameSeq, nTagId);
+        const std::shared_ptr<TagDetector> pDetector = m_pTagHandler->GetTagDetector(TagDetectionHandler::TagDetectors::eHeadMainCam);
+        if (pDetector == nullptr || !pDetector->GetIsReady())
+        {
+            return {};
+        }
+
+        const pubsub::SharedSnapshot<std::vector<tagdetectutils::ArucoTag>> pSnapshot = pDetector->GetLatestDetectedTags();
+        if (!pubsub::IsFresh<std::vector<tagdetectutils::ArucoTag>>(pSnapshot, constants::SNAPSHOT_MAX_AGE))
+        {
+            return {};
+        }
+
+        return SelectBestMarker(pSnapshot->tData, nTagId, pSnapshot->ullSequence);
     }
 
     IPerceptionService::PersonDetection PerceptionServiceAdapter::GetAstronautDetection() const
@@ -161,7 +137,7 @@ namespace statemachine::v2
         {
             return;
         }
-        cv::Mat cvFrame = m_pTagHandler->RequestDetectionOverlayFrame(TagDetectionHandler::TagDetectors::eHeadMainCam);
+        cv::Mat cvFrame = m_pTagHandler->GetDetectionOverlayFrame(TagDetectionHandler::TagDetectors::eHeadMainCam);
         if (!cvFrame.empty())
         {
             const std::string szPath = "/tmp/autonomy_overlay_" + SanitizeOverlayTag(szTag) + ".png";
