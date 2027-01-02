@@ -75,8 +75,8 @@ jobs:
         run: |
           cd /opt/Autonomy_Software/build
 
-          ctest --output-on-failure -T Test -T Coverage -L UTest --output-junit UTests.xml
-          ctest --output-on-failure -T Test -T Coverage -L ITest --output-junit ITests.xml
+          ctest --output-on-failure --no-tests=error -T Test -T Coverage -L UTest --output-junit UTests.xml
+          ctest --output-on-failure --no-tests=error -T Test -T Coverage -L ITest --output-junit ITests.xml
           gcovr --root .. --xml-pretty --output AllCoverage.xml --filter '../src/.*' \
             --exclude '../src/states/.*' \
             --exclude '../src/handlers/.*' \

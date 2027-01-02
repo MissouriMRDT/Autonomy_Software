@@ -14,7 +14,7 @@
 #include "../AutonomyNetworking.h"
 
 /// \cond
-// Put implicit #includes here.
+#include <cmath>
 
 /// \endcond
 
@@ -83,13 +83,10 @@ NavigationBoard::~NavigationBoard()
  ******************************************************************************/
 geoops::GPSCoordinate NavigationBoard::GetGPSData()
 {
-    // Create static boolean for printing out warnings.
-    static bool bAlreadyPrintedWarning = false;
-
     // Acquire read lock for getting GPS struct.
     std::shared_lock<std::shared_mutex> lkGPSProcessLock(m_muLocationMutex);
-    // Calculate time elapsed since last GPS data update.
-    int nGPSDataAge = std::chrono::duration_cast<std::chrono::seconds>(this->GetGPSLastUpdateTime()).count();
+    // Calculate time elapsed since last GPS data update without re-locking m_muLocationMutex.
+    int nGPSDataAge = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now() - m_tmLastGPSUpdateTime).count();
     // Make a copy of the GPS data to return.
     geoops::GPSCoordinate stGPSCopy = m_stLocation;
     // Release lock before modifying data.
@@ -102,22 +99,15 @@ geoops::GPSCoordinate NavigationBoard::GetGPSData()
     stGPSCopy = geoops::ConvertUTMToGPS(stUTMData);
 
     // Check the last time that our current GPS data has been updated.
-    if (nGPSDataAge >= constants::NAVBOARD_MAX_GPS_DATA_AGE && !bAlreadyPrintedWarning)
+    bool bExpected = false;
+    if (nGPSDataAge >= constants::NAVBOARD_MAX_GPS_DATA_AGE && m_bGPSWarned.compare_exchange_strong(bExpected, true))
     {
-        // Submit logger message.
         LOG_WARNING(logging::g_qSharedLogger, "Current GPS data is out of date! GPS timestamp is {} seconds old!", nGPSDataAge);
-        // Set toggle.
-        bAlreadyPrintedWarning = true;
-        // Set Out of Date.
         m_bNavBoardOutOfDate = true;
     }
-    else if (nGPSDataAge < constants::NAVBOARD_MAX_GPS_DATA_AGE && bAlreadyPrintedWarning)
+    else if (nGPSDataAge < constants::NAVBOARD_MAX_GPS_DATA_AGE && m_bGPSWarned.exchange(false))
     {
-        // Submit logger message.
         LOG_NOTICE(logging::g_qSharedLogger, "GPS data recovered!");
-        // Reset toggle.
-        bAlreadyPrintedWarning = false;
-        // Reset Out of Date.
         m_bNavBoardOutOfDate = false;
     }
 
@@ -136,13 +126,10 @@ geoops::GPSCoordinate NavigationBoard::GetGPSData()
  ******************************************************************************/
 geoops::UTMCoordinate NavigationBoard::GetUTMData()
 {
-    // Create static boolean for printing out warnings.
-    static bool bAlreadyPrintedWarning = false;
-
     // Acquire read lock for getting UTM struct.
     std::shared_lock<std::shared_mutex> lkGPSProcessLock(m_muLocationMutex);
-    // Calculate time elapsed since last GPS data update.
-    int nGPSDataAge = std::chrono::duration_cast<std::chrono::seconds>(this->GetGPSLastUpdateTime()).count();
+    // Calculate time elapsed since last GPS data update without re-locking m_muLocationMutex.
+    int nGPSDataAge = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now() - m_tmLastGPSUpdateTime).count();
     // Make a copy of the GPS data to return.
     geoops::GPSCoordinate stGPSCopy = m_stLocation;
     // Release lock before modifying data.
@@ -154,22 +141,15 @@ geoops::UTMCoordinate NavigationBoard::GetUTMData()
     stUTMData.dNorthing += constants::NAVBOARD_NORTHING_OFFSET;
 
     // Check the last time that our current GPS data has been updated.
-    if (nGPSDataAge >= constants::NAVBOARD_MAX_GPS_DATA_AGE && !bAlreadyPrintedWarning)
+    bool bExpected = false;
+    if (nGPSDataAge >= constants::NAVBOARD_MAX_GPS_DATA_AGE && m_bUTMWarned.compare_exchange_strong(bExpected, true))
     {
-        // Submit logger message.
         LOG_WARNING(logging::g_qSharedLogger, "Current GPS data is out of date! GPS timestamp is {} seconds old!", nGPSDataAge);
-        // Set toggle.
-        bAlreadyPrintedWarning = true;
-        // Set Out of Date.
         m_bNavBoardOutOfDate = true;
     }
-    else if (nGPSDataAge < constants::NAVBOARD_MAX_GPS_DATA_AGE && bAlreadyPrintedWarning)
+    else if (nGPSDataAge < constants::NAVBOARD_MAX_GPS_DATA_AGE && m_bUTMWarned.exchange(false))
     {
-        // Submit logger message.
         LOG_NOTICE(logging::g_qSharedLogger, "GPS data recovered!");
-        // Reset toggle.
-        bAlreadyPrintedWarning = false;
-        // Reset Out of Date.
         m_bNavBoardOutOfDate = false;
     }
 
@@ -187,30 +167,19 @@ geoops::UTMCoordinate NavigationBoard::GetUTMData()
  ******************************************************************************/
 double NavigationBoard::GetHeading()
 {
-    // Create static boolean for printing out warnings.
-    static bool bAlreadyPrintedWarning = false;
-
     // Acquire read lock for getting compass double.
     std::shared_lock<std::shared_mutex> lkCompassProcessLock(m_muHeadingMutex);
-    // Calculate time elapsed since last GPS data update.
-    int nCompassDataAge = std::chrono::duration_cast<std::chrono::seconds>(this->GetCompassLastUpdateTime()).count();
-    // Check the last time that our current GPS data has been updated.
-    if (nCompassDataAge >= constants::NAVBOARD_MAX_COMPASS_DATA_AGE && !bAlreadyPrintedWarning)
+    // Calculate time elapsed since last compass data update without re-locking m_muHeadingMutex.
+    int nCompassDataAge = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now() - m_tmLastCompassUpdateTime).count();
+    bool bExpected      = false;
+    if (nCompassDataAge >= constants::NAVBOARD_MAX_COMPASS_DATA_AGE && m_bHeadingWarned.compare_exchange_strong(bExpected, true))
     {
-        // Submit logger message.
         LOG_WARNING(logging::g_qSharedLogger, "Current Compass data is out of date! Compass timestamp is {} seconds old!", nCompassDataAge);
-        // Set toggle.
-        bAlreadyPrintedWarning = true;
-        // Set Out of Date.
         m_bNavBoardOutOfDate = true;
     }
-    else if (nCompassDataAge < constants::NAVBOARD_MAX_COMPASS_DATA_AGE && bAlreadyPrintedWarning)
+    else if (nCompassDataAge < constants::NAVBOARD_MAX_COMPASS_DATA_AGE && m_bHeadingWarned.exchange(false))
     {
-        // Submit logger message.
         LOG_NOTICE(logging::g_qSharedLogger, "Compass data recovered!");
-        // Reset toggle.
-        bAlreadyPrintedWarning = false;
-        // Reset Out of Date.
         m_bNavBoardOutOfDate = false;
     }
 
@@ -228,30 +197,19 @@ double NavigationBoard::GetHeading()
  ******************************************************************************/
 double NavigationBoard::GetHeadingAccuracy()
 {
-    // Create static boolean for printing out warnings.
-    static bool bAlreadyPrintedWarning = false;
-
     // Acquire read lock for getting compass double.
     std::shared_lock<std::shared_mutex> lkCompassProcessLock(m_muHeadingMutex);
-    // Calculate time elapsed since last GPS data update.
-    int nCompassDataAge = std::chrono::duration_cast<std::chrono::seconds>(this->GetCompassLastUpdateTime()).count();
-    // Check the last time that our current GPS data has been updated.
-    if (nCompassDataAge >= constants::NAVBOARD_MAX_COMPASS_DATA_AGE && !bAlreadyPrintedWarning)
+    // Calculate time elapsed since last compass data update without re-locking m_muHeadingMutex.
+    int nCompassDataAge = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now() - m_tmLastCompassUpdateTime).count();
+    bool bExpected      = false;
+    if (nCompassDataAge >= constants::NAVBOARD_MAX_COMPASS_DATA_AGE && m_bHeadingAccWarned.compare_exchange_strong(bExpected, true))
     {
-        // Submit logger message.
         LOG_WARNING(logging::g_qSharedLogger, "Current Compass data is out of date! Compass timestamp is {} seconds old!", nCompassDataAge);
-        // Set toggle.
-        bAlreadyPrintedWarning = true;
-        // Set Out of Date.
         m_bNavBoardOutOfDate = true;
     }
-    else if (nCompassDataAge < constants::NAVBOARD_MAX_COMPASS_DATA_AGE && bAlreadyPrintedWarning)
+    else if (nCompassDataAge < constants::NAVBOARD_MAX_COMPASS_DATA_AGE && m_bHeadingAccWarned.exchange(false))
     {
-        // Submit logger message.
         LOG_NOTICE(logging::g_qSharedLogger, "Compass data recovered!");
-        // Reset toggle.
-        bAlreadyPrintedWarning = false;
-        // Reset Out of Date.
         m_bNavBoardOutOfDate = false;
     }
 
@@ -270,30 +228,19 @@ double NavigationBoard::GetHeadingAccuracy()
  ******************************************************************************/
 double NavigationBoard::GetVelocity()
 {
-    // Create static boolean for printing out warnings.
-    static bool bAlreadyPrintedWarning = false;
-
     // Acquire read lock for getting velocity double.
     std::shared_lock<std::shared_mutex> lkVelocityProcessLock(m_muVelocityMutex);
     // Calculate time elapsed since last GPS data update.
     int nGPSDataAge = std::chrono::duration_cast<std::chrono::seconds>(this->GetGPSLastUpdateTime()).count();
-    // Check the last time that our current GPS data has been updated.
-    if (nGPSDataAge >= constants::NAVBOARD_MAX_GPS_DATA_AGE && !bAlreadyPrintedWarning)
+    bool bExpected  = false;
+    if (nGPSDataAge >= constants::NAVBOARD_MAX_GPS_DATA_AGE && m_bVelocityWarned.compare_exchange_strong(bExpected, true))
     {
-        // Submit logger message.
         LOG_WARNING(logging::g_qSharedLogger, "Current Velocity data is out of date! GPS timestamp is {} seconds old!", nGPSDataAge);
-        // Set toggle.
-        bAlreadyPrintedWarning = true;
-        // Set Out of Date.
         m_bNavBoardOutOfDate = true;
     }
-    else if (nGPSDataAge < constants::NAVBOARD_MAX_GPS_DATA_AGE && bAlreadyPrintedWarning)
+    else if (nGPSDataAge < constants::NAVBOARD_MAX_GPS_DATA_AGE && m_bVelocityWarned.exchange(false))
     {
-        // Submit logger message.
         LOG_NOTICE(logging::g_qSharedLogger, "GPS data recovered!");
-        // Reset toggle.
-        bAlreadyPrintedWarning = false;
-        // Reset Out of Date.
         m_bNavBoardOutOfDate = false;
     }
 
@@ -312,30 +259,19 @@ double NavigationBoard::GetVelocity()
  ******************************************************************************/
 double NavigationBoard::GetAngularVelocity()
 {
-    // Create static boolean for printing out warnings.
-    static bool bAlreadyPrintedWarning = false;
-
     // Acquire read lock for getting angular velocity double.
     std::shared_lock<std::shared_mutex> lkAngularVelocityProcessLock(m_muAngularVelocityMutex);
-    // Calculate time elapsed since last GPS data update.
+    // Calculate time elapsed since last compass data update.
     int nCompassDataAge = std::chrono::duration_cast<std::chrono::seconds>(this->GetCompassLastUpdateTime()).count();
-    // Check the last time that our current GPS data has been updated.
-    if (nCompassDataAge >= constants::NAVBOARD_MAX_COMPASS_DATA_AGE && !bAlreadyPrintedWarning)
+    bool bExpected      = false;
+    if (nCompassDataAge >= constants::NAVBOARD_MAX_COMPASS_DATA_AGE && m_bAngularVelocityWarned.compare_exchange_strong(bExpected, true))
     {
-        // Submit logger message.
         LOG_WARNING(logging::g_qSharedLogger, "Current Angular Velocity data is out of date! Compass timestamp is {} seconds old!", nCompassDataAge);
-        // Set toggle.
-        bAlreadyPrintedWarning = true;
-        // Set Out of Date.
         m_bNavBoardOutOfDate = true;
     }
-    else if (nCompassDataAge < constants::NAVBOARD_MAX_COMPASS_DATA_AGE && bAlreadyPrintedWarning)
+    else if (nCompassDataAge < constants::NAVBOARD_MAX_COMPASS_DATA_AGE && m_bAngularVelocityWarned.exchange(false))
     {
-        // Submit logger message.
         LOG_NOTICE(logging::g_qSharedLogger, "Compass data recovered!");
-        // Reset toggle.
-        bAlreadyPrintedWarning = false;
-        // Reset Out of Date.
         m_bNavBoardOutOfDate = false;
     }
 
@@ -414,18 +350,19 @@ void NavigationBoard::ProcessGPSData(const rovecomm::RoveCommPacket<double>& stP
 
     // Get current time.
     std::chrono::system_clock::time_point tmCurrentTime = std::chrono::system_clock::now();
-    // Acquire read lock for getting GPS struct.
+    // Acquire read lock for getting GPS struct and previous timestamp.
     std::shared_lock<std::shared_mutex> lkGPSReadProcessLock(m_muLocationMutex);
     // Calculate distance of new GPS coordinate to old GPS coordinate.
     geoops::GeoMeasurement geMeasurement = geoops::CalculateGeoMeasurement(m_stLocation, geoops::GPSCoordinate(stPacket.vData[0], stPacket.vData[1], stPacket.vData[2]));
+    const auto tmPrevGPSUpdateTime       = m_tmLastGPSUpdateTime;
     // Unlock mutex.
     lkGPSReadProcessLock.unlock();
 
     // Acquire write lock for writing to velocity member variable.
+    const double dElapsedSeconds = std::chrono::duration_cast<std::chrono::microseconds>(tmCurrentTime - tmPrevGPSUpdateTime).count() / 1e6;
     std::unique_lock<std::shared_mutex> lkVelocityProcessLock(m_muVelocityMutex);
     // Calculate rover velocity based on GPS distance traveled over time.
-    m_dVelocity =
-        geMeasurement.dDistanceMeters / static_cast<double>((std::chrono::duration_cast<std::chrono::microseconds>(tmCurrentTime - m_tmLastGPSUpdateTime).count() / 1e6));
+    m_dVelocity = dElapsedSeconds > 0.0 ? geMeasurement.dDistanceMeters / dElapsedSeconds : 0.0;
     // Unlock mutex.
     lkVelocityProcessLock.unlock();
 
@@ -441,8 +378,8 @@ void NavigationBoard::ProcessGPSData(const rovecomm::RoveCommPacket<double>& stP
     // Unlock mutex.
     lkGPSWriteProcessLock.unlock();
 
-    // Submit logger message.
-    LOG_DEBUG(logging::g_qSharedLogger, "Incoming GPS Data: ({} lat, {} lon, {} alt)", m_stLocation.dLatitude, m_stLocation.dLongitude, m_stLocation.dAltitude);
+    // Submit logger message from packet values rather than unlocked member state.
+    LOG_DEBUG(logging::g_qSharedLogger, "Incoming GPS Data: ({} lat, {} lon, {} alt)", stPacket.vData[0], stPacket.vData[1], stPacket.vData[2]);
 
     // GPSLATLONALT also carries accuracy data. Only use it when the sender filled all 6 values; a sender that only
     // sends latitude, longitude, and altitude leaves the last known accuracy as-is.
@@ -507,33 +444,29 @@ void NavigationBoard::ProcessAccuracyData(const rovecomm::RoveCommPacket<double>
  ******************************************************************************/
 void NavigationBoard::ProcessCompassData(const rovecomm::RoveCommPacket<float>& stPacket)
 {
-    if (stPacket.vData.empty())
+    if (stPacket.vData.empty() || !std::isfinite(stPacket.vData[0]))
     {
-        LOG_WARNING(logging::g_qSharedLogger, "Ignoring empty COMPASSHEADING packet.");
+        LOG_WARNING(logging::g_qSharedLogger, "Ignoring empty or non-finite COMPASSHEADING packet.");
         return;
     }
 
     // Get current time.
     std::chrono::system_clock::time_point tmCurrentTime = std::chrono::system_clock::now();
 
-    // Acquire read lock for heading.
+    // Acquire read lock for heading and previous timestamp.
     std::shared_lock<std::shared_mutex> lkCompassReadLock(m_muHeadingMutex);
-    // Calculate the total change in angle with respect to the last recorded heading.
-    double dNewHeading = stPacket.vData[0];
-    double dDeltaAngle = dNewHeading - m_dHeading;
-    // Assume that the change in angle can't be greater than 180 degrees in a single timestep.
-    // This accounts for changes in angle across the 0/360 degree line.
-    if (std::abs(dDeltaAngle) > 180)
-    {
-        dDeltaAngle = dNewHeading > m_dHeading ? -(360 - dDeltaAngle) : 360 + dDeltaAngle;
-    }
+    // Calculate the shortest signed change in angle across the 0/360 degree boundary.
+    double dNewHeading                 = stPacket.vData[0];
+    double dDeltaAngle                 = std::remainder(dNewHeading - m_dHeading, 360.0);
+    const auto tmPrevCompassUpdateTime = m_tmLastCompassUpdateTime;
     // Unlock mutex.
     lkCompassReadLock.unlock();
 
     // Acquire write lock for writing to angular velocity member variable.
+    const double dElapsedSeconds = std::chrono::duration_cast<std::chrono::microseconds>(tmCurrentTime - tmPrevCompassUpdateTime).count() / 1e6;
     std::unique_lock<std::shared_mutex> lkAngularVelocityProcessLock(m_muAngularVelocityMutex);
     // Calculate rover angular velocity based on change in heading over time.
-    m_dAngularVelocity = dDeltaAngle / (std::chrono::duration_cast<std::chrono::microseconds>(tmCurrentTime - m_tmLastCompassUpdateTime).count() / 1e6);
+    m_dAngularVelocity = dElapsedSeconds > 0.0 ? dDeltaAngle / dElapsedSeconds : 0.0;
     // Unlock mutex.
     lkAngularVelocityProcessLock.unlock();
 
@@ -546,6 +479,6 @@ void NavigationBoard::ProcessCompassData(const rovecomm::RoveCommPacket<float>& 
     // Unlock mutex.
     lkCompassProcessLock.unlock();
 
-    // Submit logger message.
-    LOG_DEBUG(logging::g_qSharedLogger, "Incoming Compass Data: {}", m_dHeading);
+    // Submit logger message from local copy rather than unlocked member state.
+    LOG_DEBUG(logging::g_qSharedLogger, "Incoming Compass Data: {}", dNewHeading);
 }

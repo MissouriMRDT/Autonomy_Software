@@ -24,14 +24,8 @@ on:
   # Or, run this manually from the Actions tab in GitHub. This will run the workflow on the development branch.
   workflow_dispatch:
 
-    # This workflow has concurrency protection enabled. This means that if the workflow is already running, it will
-    # wait until the previous run is complete before starting a new run. This is to prevent multiple runs from
-    # happening at the same time and causing conflicts. If there are more than (2) runs waiting in the queue, the
-    # workflow will be cancelled. This is to prevent the queue from getting too long and causing delays in the
-    # workflow. It will not cancel a run that is already in progress.
-concurrency:
-  group: "docker"
-  cancel-in-progress: false
+  # Concurrency is scoped per-architecture publish job below so queued ARM64 runs
+  # cannot block amd64 :latest publishes on development.
 
 # This workflow is split into multiple jobs. Each job is run on a different runner. This allows multiple jobs to
 # run at the same time. The jobs are run in parallel unless they have a dependency on another job. If a job has
@@ -438,7 +432,7 @@ jobs:
     needs: [ time-and-date ]
     runs-on: [ self-hosted, linux, ARM64 ]
     timeout-minutes: 1440
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && vars.ENABLE_ARM64_CI == 'true'
 
     # This outputs a variable for each package that is set to true if the package needs to be rebuilt. This is
     # used to determine if the docker images need to be rebuilt.
@@ -513,7 +507,7 @@ jobs:
       name: docker-packages
       url: https://github.com/MissouriMRDT/Autonomy_Packages
 
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && vars.ENABLE_ARM64_CI == 'true'
 
     # This strategy is used to run the job for each package that needs to be rebuilt. This allows multiple
     # packages to be rebuilt at the same time. The job will fail if any of the packages fail to build. But the
@@ -617,7 +611,7 @@ jobs:
       name: docker-packages
       url: https://github.com/MissouriMRDT/Autonomy_Packages
 
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && vars.ENABLE_ARM64_CI == 'true'
 
     steps:
       - name: Setup Action Environment
@@ -800,6 +794,9 @@ jobs:
   # even if the previous job was skipped. This is because the previous job is only run on pull requests, but this
   # job is run on pushes and pull requests.
   build-and-push-jammy:
+    concurrency:
+      group: "docker-amd64-${{ github.ref }}"
+      cancel-in-progress: false
     needs:
       [
         time-and-date,
@@ -908,6 +905,9 @@ jobs:
   # even if the previous job was skipped. This is because the previous job is only run on pull requests, but this
   # job is run on pushes and pull requests.
   build-and-push-jetpack:
+    concurrency:
+      group: "docker-arm64-${{ github.ref }}"
+      cancel-in-progress: false
     needs:
       [
         time-and-date,
@@ -917,7 +917,7 @@ jobs:
       ]
     runs-on: [ self-hosted, linux, ARM64 ]
     timeout-minutes: 1440
-    if: ${{ always() && !failure() && !cancelled() }}
+    if: ${{ always() && !failure() && !cancelled() && vars.ENABLE_ARM64_CI == 'true' }}
 
     steps:
       - name: Setup Action Environment

@@ -14,7 +14,9 @@
 /// \cond
 #include "../../../../external/rovecomm/src/RoveComm/RoveCommManifest.h"
 #include "../../../../external/rovecomm/src/RoveComm/RoveCommUDP.h"
+#include <atomic>
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -232,5 +234,60 @@ TEST_F(NavigationBoardTests, Rev1GPSAndCompassLoopback)
         EXPECT_EQ(stGPS.bIsDifferential, false);
         EXPECT_NEAR(stNavBoard.GetHeadingAccuracy(), 0.75, 1e-6);
         EXPECT_NEAR(stNavBoard.GetHeading(), 142.5, 1e-4);
+    }
+}
+
+/******************************************************************************
+ * @brief Verify compass wrap across 0/360 degrees and concurrent reader safety.
+ ******************************************************************************/
+TEST_F(NavigationBoardTests, CompassWrapAndConcurrentReadersAreSafe)
+{
+    struct ScopeExit
+    {
+            std::function<void()> fnOnExit;
+
+            ~ScopeExit() { fnOnExit(); }
+    };
+
+    const ScopeExit stRoveCommGuard{[this]() { this->TeardownRoveComm(); }};
+    this->SetupRoveComm();
+    const manifest::AddressEntry stLoopback{127, 0, 0, 1};
+    {
+        NavigationBoard stNavBoard;
+        std::atomic<bool> bStop{false};
+        std::thread thReader(
+            [&]()
+            {
+                while (!bStop.load())
+                {
+                    (void) stNavBoard.GetGPSData();
+                    (void) stNavBoard.GetUTMData();
+                    (void) stNavBoard.GetHeading();
+                    (void) stNavBoard.GetHeadingAccuracy();
+                    (void) stNavBoard.GetVelocity();
+                    (void) stNavBoard.GetAngularVelocity();
+                    (void) stNavBoard.IsOutOfDate();
+                }
+            });
+
+        ASSERT_GT(network::g_pRoveCommUDPNode->WriteTo<manifest::Drive::Telemetry::COMPASSHEADING>({350.0f}, stLoopback, manifest::General::ETHERNET_UDP_PORT), 0);
+        const auto tmDeadline1 = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+        while (std::chrono::steady_clock::now() < tmDeadline1 && std::abs(stNavBoard.GetHeading() - 350.0) > 1e-4)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        EXPECT_NEAR(stNavBoard.GetHeading(), 350.0, 1e-4);
+
+        ASSERT_GT(network::g_pRoveCommUDPNode->WriteTo<manifest::Drive::Telemetry::COMPASSHEADING>({10.0f}, stLoopback, manifest::General::ETHERNET_UDP_PORT), 0);
+        const auto tmDeadline2 = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+        while (std::chrono::steady_clock::now() < tmDeadline2 && std::abs(stNavBoard.GetHeading() - 10.0) > 1e-4)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        EXPECT_NEAR(stNavBoard.GetHeading(), 10.0, 1e-4);
+        EXPECT_GT(stNavBoard.GetAngularVelocity(), 0.0);
+
+        bStop.store(true);
+        thReader.join();
     }
 }

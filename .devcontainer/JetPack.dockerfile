@@ -29,6 +29,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN rm /var/lib/dpkg/info/libc-bin.*
 
 # Install Required Ubuntu Packages
+# hadolint ignore=DL3008
 RUN apt-get update && apt-get install --no-install-recommends -y \
     build-essential lld cmake git gdb file tar libatlas-base-dev apt-transport-https iputils-ping \
     libswresample-dev libcanberra-gtk3-module zstd less libx264-dev libdrm-dev python-is-python3 \
@@ -47,6 +48,7 @@ RUN apt-get update && apt-get install --no-install-recommends -y \
     coinor-libcbc-dev coinor-libclp-dev coinor-libosi-dev coinor-libcoinutils-dev
     
 # Nice to have
+# hadolint ignore=DL3008
 RUN apt-get update && apt-get install --no-install-recommends -y bat \
     bash-completion fish git-lfs
 

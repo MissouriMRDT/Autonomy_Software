@@ -12,9 +12,10 @@
 #ifndef STUCK_DETECTION_HPP
 #define STUCK_DETECTION_HPP
 
+#include "../../interfaces/IClock.hpp"
+
 /// \cond
 // Put implicit includes in here.
-#include <chrono>
 #include <cmath>
 
 /// \endcond
@@ -49,7 +50,14 @@ namespace statemachine
             double m_dMaximumStuckCount;
             double m_dStuckCheckIntervalSeconds;
             unsigned int m_unStuckChecksSoFar;
-            std::chrono::system_clock::time_point m_tmTimeSinceLastStuckCheck;
+            statemachine::v2::IClock* m_pClock;
+            double m_dTimeSinceLastStuckCheckS;
+
+            static statemachine::v2::IClock* DefaultClock()
+            {
+                static statemachine::v2::SteadyClock s_SteadyClock;
+                return &s_SteadyClock;
+            }
 
         public:
             /////////////////////////////////////////
@@ -61,17 +69,19 @@ namespace statemachine
              *
              * @param dMaximumStuckCount - The maximum number of times the rover can be not moving upon check interval before it is considered stuck.
              * @param dStuckCheckIntervalSeconds - The interval in seconds that the function should check the current rover velocity and angular movement.
+             * @param pClock - Optional non-owning monotonic clock pointer (defaults to SteadyClock).
              *
              * @author clayjay3 (claytonraycowen@gmail.com)
              * @date 2024-04-23
              ******************************************************************************/
-            TimeIntervalBasedStuckDetector(double dMaximumStuckCount = 3, double dStuckCheckIntervalSeconds = 3)
+            TimeIntervalBasedStuckDetector(double dMaximumStuckCount = 3, double dStuckCheckIntervalSeconds = 3, statemachine::v2::IClock* pClock = nullptr)
             {
                 // Initialize member variables.
                 m_dMaximumStuckCount         = dMaximumStuckCount;
                 m_dStuckCheckIntervalSeconds = dStuckCheckIntervalSeconds;
                 m_unStuckChecksSoFar         = 0;
-                m_tmTimeSinceLastStuckCheck  = std::chrono::system_clock::now();
+                m_pClock                     = (pClock != nullptr) ? pClock : DefaultClock();
+                m_dTimeSinceLastStuckCheckS  = m_pClock->NowSeconds();
             }
 
             /******************************************************************************
@@ -99,12 +109,12 @@ namespace statemachine
                 bool bStuck = false;
 
                 // Time since we last checked if the rover is stuck.
-                std::chrono::system_clock::time_point tmCurrentTime = std::chrono::system_clock::now();
-                double dTimeSinceLastCheck = std::chrono::duration_cast<std::chrono::milliseconds>(tmCurrentTime - m_tmTimeSinceLastStuckCheck).count() / 1000.0;
+                const double dCurrentTimeS       = m_pClock->NowSeconds();
+                const double dTimeSinceLastCheck = dCurrentTimeS - m_dTimeSinceLastStuckCheckS;
                 if (dTimeSinceLastCheck > m_dStuckCheckIntervalSeconds)
                 {
                     // Update time since last check to now.
-                    m_tmTimeSinceLastStuckCheck = tmCurrentTime;
+                    m_dTimeSinceLastStuckCheckS = dCurrentTimeS;
 
                     // Check if the rover is rotating or moving linearly.
                     if (std::abs(dCurrentVelocity) < dVelocityThreshold && std::abs(dCurrentAngularVelocity) < dAngularVelocityThreshold)
@@ -131,13 +141,16 @@ namespace statemachine
             }
 
             /******************************************************************************
-             * @brief Reset stuck variables so rover does not go into stuck-state next check of CheckIfStuck
-             *
+             * @brief Reset stuck variables so rover does not go into stuck-state next check of CheckIfStuck.
              *
              * @author Sam Nolte (samnolte0302@gmail.com)
              * @date 2026-04-17
              ******************************************************************************/
-            void ResetStuckChecks() { m_unStuckChecksSoFar = 0; }
+            void ResetStuckChecks()
+            {
+                m_unStuckChecksSoFar        = 0;
+                m_dTimeSinceLastStuckCheckS = m_pClock->NowSeconds();
+            }
     };
 }    // namespace statemachine
 
