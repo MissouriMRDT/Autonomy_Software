@@ -76,7 +76,8 @@ WebRTC::~WebRTC()
     LOG_INFO(logging::g_qSharedLogger, "WebRTC camera {} destructor called. Cleaning up...", m_szStreamerID);
     this->CloseConnection();
 
-    // Free the codec context.
+    // Free the codec context. Take the decoder lock, so this cannot happen while a frame is being decoded.
+    std::unique_lock<std::shared_mutex> lkDecoderLock(m_muDecoderMutex);
     if (m_pSWSContext)
     {
         sws_freeContext(m_pSWSContext);
@@ -99,6 +100,7 @@ WebRTC::~WebRTC()
     m_pFrame          = nullptr;
     m_pPacket         = nullptr;
     m_pSWSContext     = nullptr;
+    lkDecoderLock.unlock();
     LOG_INFO(logging::g_qSharedLogger, "WebRTC camera {} Cleanup complete.", m_szStreamerID);
 }
 
@@ -115,6 +117,8 @@ void WebRTC::CloseConnection()
     // Close the WebRTC connections.
     if (m_pVideoTrack1)
     {
+        // Clearing the frame callback waits for one that is already running. resetCallbacks() does not.
+        m_pVideoTrack1->onFrame(nullptr);
         m_pVideoTrack1->resetCallbacks();
         m_pVideoTrack1->close();
     }
@@ -134,10 +138,24 @@ void WebRTC::CloseConnection()
         m_pWebSocket->close();
     }
 
-    // Wait for all connections to close.
+    // Wait for all connections to close, but never indefinitely. A peer that never finished the
+    // WebRTC handshake can leave a track or data channel that never reports isClosed().
+    const std::chrono::steady_clock::time_point tmCloseDeadline = std::chrono::steady_clock::now() + constants::SIM_STREAM_CLOSE_TIMEOUT;
     while ((m_pVideoTrack1 && !m_pVideoTrack1->isClosed()) || (m_pDataChannel && !m_pDataChannel->isClosed()) || (m_pWebSocket && !m_pWebSocket->isClosed()))
     {
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        // Give up waiting once the deadline passes so shutdown always completes.
+        if (std::chrono::steady_clock::now() >= tmCloseDeadline)
+        {
+            // Submit logger message.
+            LOG_WARNING(logging::g_qSharedLogger,
+                        "WebRTC camera {} did not report all connections closed within {} ms. Continuing shutdown anyway.",
+                        m_szStreamerID,
+                        constants::SIM_STREAM_CLOSE_TIMEOUT.count());
+            break;
+        }
+
+        // Poll again shortly.
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     LOG_INFO(logging::g_qSharedLogger, "WebRTC camera {} Connections closed.", m_szStreamerID);
 }
@@ -480,6 +498,11 @@ bool WebRTC::ConnectToSignallingServer(const std::string& szSignallingServerURL)
 
                     // Decode.
                     std::unique_lock<std::shared_mutex> lkDecoderLock(m_muDecoderMutex);
+                    // The decoder failed to initialize or has already been freed.
+                    if (m_pAVCodecContext == nullptr || m_pPacket == nullptr || m_pFrame == nullptr)
+                    {
+                        return;
+                    }
                     bool bDecoded = this->DecodeH264BytesToCVMat(vH264EncodedBytes, m_cvFrame, m_eOutputPixelFormat);
 
                     if (bDecoded && m_fnOnFrameReceivedCallback)

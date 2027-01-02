@@ -134,6 +134,14 @@ namespace constants
     const float ZED_DEFAULT_MAXIMUM_DISTANCE     = 40.0;     // Maximum distance in ZED_MEASURE_UNITS to report from depth measurement.
     const float ZED_DEFAULT_FLOOR_PLANE_ERROR    = 0.5;      // The maximum distance that an estimated floor plane can be from the height of the camera from the ground.
     const int ZED_DEPTH_STABILIZATION            = 100;    // This parameter controls a stabilization filter that reduces oscillations in depth map. In the range [0-100]
+    const unsigned long long ZED_POOL_DIAGNOSTICS_INTERVAL          = 600;    // Camera iterations between snapshot pool health logs. 600 is ~10s at 60 FPS.
+    const size_t PUBLISHER_POOL_PREALLOC                            = 6;      // The number of snapshot slots each channel allocates up front.
+    const size_t PUBLISHER_POOL_GROWTH_CEILING                      = 24;     // The number of slots a channel can grow to before an error is logged.
+    const std::chrono::milliseconds DETECTOR_FRAME_WAIT_TIMEOUT     = std::chrono::milliseconds(100);     // The max time a detector waits for a new frame.
+    const std::chrono::milliseconds SNAPSHOT_MAX_AGE                = std::chrono::milliseconds(1000);    // Detections and ZED sensor data older than this are ignored.
+    const std::chrono::milliseconds CAMERA_RECONNECT_RETRY_INTERVAL = std::chrono::milliseconds(5000);    // The time between attempts to reopen a camera.
+    const std::chrono::milliseconds SIM_STREAM_RECONNECT_RETRY_INTERVAL = std::chrono::milliseconds(2000);    // The time between attempts to reconnect sim streams.
+    const std::chrono::milliseconds SIM_STREAM_CLOSE_TIMEOUT            = std::chrono::milliseconds(1000);    // The max time to wait for a sim stream to close.
     // ZedCam SVO Recording Config.
     const sl::SVO_COMPRESSION_MODE ZED_SVO_COMPRESSION = sl::SVO_COMPRESSION_MODE::H265;    // SVO file compression. H264/H265 minimally affect performance, but need GPU.
     const int ZED_SVO_BITRATE                          = 1000;                              // The video bitrate in kbits/s. 0 or [1000-60000]

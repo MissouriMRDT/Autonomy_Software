@@ -82,10 +82,10 @@ class WebRTC
         std::chrono::system_clock::time_point m_tmLastKeyFrameRequestTime;
 
         // AV codec context for decoding H264.
-        AVCodecContext* m_pAVCodecContext;
-        AVFrame* m_pFrame;
-        AVPacket* m_pPacket;
-        SwsContext* m_pSWSContext;
+        AVCodecContext* m_pAVCodecContext = nullptr;
+        AVFrame* m_pFrame                 = nullptr;
+        AVPacket* m_pPacket               = nullptr;
+        SwsContext* m_pSWSContext         = nullptr;
         AVPixelFormat m_eOutputPixelFormat;
         std::shared_mutex m_muDecoderMutex;
 
