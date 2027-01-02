@@ -64,6 +64,8 @@ namespace constants
     // RoveComm constants.
     const int ROVECOMM_OUTGOING_UDP_PORT        = MODE_SIM ? 11001 : 11000;    // The UDP socket port to use for the main UDP RoveComm instance.
     const int ROVECOMM_OUTGOING_TCP_PORT        = MODE_SIM ? 12001 : 12000;    // The TCP socket port to use for the main TCP RoveComm instance.
+    const int ROVECOMM_INCOMING_UDP_PORT        = MODE_SIM ? 11002 : 11000;
+    const int ROVECOMM_INCOMING_TCP_PORT        = MODE_SIM ? 12002 : 12000;
     const std::string ROVECOMM_TCP_INTERFACE_IP = "127.0.0.1";    // The IP address to bind the socket to. If set to "", the socket will bind all available interfaces.
     ///////////////////////////////////////////////////////////////////////////
 
